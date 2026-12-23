@@ -14,13 +14,14 @@ def recoverable_files(folder):
 
     Without this every archive repeats each application's source, and one large
     repository can push the snapshot over its size limit and stop the updates.
+    Permissions are ignored: paas-protect-config makes every file here 0600.
     """
     files=set();commits={}
     for marker in sorted(folder.rglob('.git')):
         if marker.is_symlink() or not marker.is_dir():continue
         checkout=marker.parent
         def git(*args):
-            return subprocess.run(['git','-c','safe.directory='+str(checkout),'-c','core.fsmonitor=false','-C',str(checkout),*args],
+            return subprocess.run(['git','-c','safe.directory='+str(checkout),'-c','core.fsmonitor=false','-c','core.fileMode=false','-C',str(checkout),*args],
                 check=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=60,
                 env={'PATH':'/usr/bin:/bin','HOME':'/nonexistent','GIT_CONFIG_NOSYSTEM':'1','GIT_OPTIONAL_LOCKS':'0'}).stdout
         try:

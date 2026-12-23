@@ -51,6 +51,14 @@ class RecoverableFilesTests(unittest.TestCase):
         self.assertEqual(names, {'main.py', 'compose.yml', 'na me.txt'})
         self.assertEqual(commits, {'compose/app/code': self.git(self.checkout, 'rev-parse', 'HEAD')})
 
+    def test_a_permission_change_alone_does_not_keep_a_file(self):
+        (self.origin / 'main.py').chmod(0o755)
+        self.git(self.origin, 'commit', '-qam', 'executable')
+        self.git(self.checkout, 'pull', '-q')
+        (self.checkout / 'main.py').chmod(0o600)
+        self.assertEqual(self.git(self.checkout, 'diff', '--name-only', 'HEAD'), 'main.py')
+        self.assertIn('main.py', self.names()[0])
+
     def test_untracked_edited_and_staged_files_are_kept(self):
         (self.checkout / '.env').write_text('KEY=value\n')
         (self.checkout / 'compose.yml').write_text('services: {edited: {}}\n')

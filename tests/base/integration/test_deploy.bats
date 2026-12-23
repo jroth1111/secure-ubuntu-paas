@@ -58,6 +58,41 @@ setup() {
   AUTO_YES="false"
 }
 
+# A throwaway operator key pair: validate_inputs checks the key files before the
+# Tailscale key and the deploy mode.
+make_operator_key() {
+  ssh-keygen -q -t ed25519 -N '' -C test -f "${BATS_TEST_TMPDIR}/id_test"
+}
+
+# Stand-in for the Cloudflare API. cf_api runs inside command substitutions, so
+# calls are recorded in a file. A GET answers from cf-<TYPE>.json when present.
+make_cf_mock() {
+  CF_CALLS="${BATS_TEST_TMPDIR}/cf-calls"
+  : > "${CF_CALLS}"
+  cat > "${BATS_TEST_TMPDIR}/cf-mock.sh" <<'MOCK'
+CF_ZONE_ID='zone123'
+cf_api() {
+  local type
+  printf '%s %s\n' "$1" "$2" >> "${CF_MOCK_DIR}/cf-calls"
+  if [[ "$1" == "GET" ]]; then
+    type="${2#*type=}"
+    type="${type%%&*}"
+    if [[ -f "${CF_MOCK_DIR}/cf-${type}.json" ]]; then
+      cat "${CF_MOCK_DIR}/cf-${type}.json"
+    else
+      echo '{"success": true, "result": []}'
+    fi
+  else
+    echo '{"success": true}'
+  fi
+}
+MOCK
+}
+
+run_with_cf_mock() {
+  run env CF_MOCK_DIR="${BATS_TEST_TMPDIR}" bash -c "source '${DEPLOY_SCRIPT}'; source '${BATS_TEST_TMPDIR}/cf-mock.sh'; $1" 2>&1
+}
+
 # ── Regex Pattern Tests ───────────────────────────────────────────────────────
 
 @test "deploy: IPV4_RE accepts valid IPv4 addresses" {
@@ -182,22 +217,15 @@ setup() {
 }
 
 @test "deploy: validate_inputs rejects invalid Tailscale auth key format" {
-  SERVER_IP="${VALID_IP}"
-  ROOT_PASS="testpass"
-  ADMIN_USER="${VALID_USER}"
-  TAILSCALE_AUTH_KEY="invalid-format"
-  run bash -c "source '${DEPLOY_SCRIPT}'; SERVER_IP='${VALID_IP}' ROOT_PASS='test' ADMIN_USER='${VALID_USER}' TAILSCALE_AUTH_KEY='invalid' && validate_inputs" 2>&1
+  make_operator_key
+  run bash -c "source '${DEPLOY_SCRIPT}'; PAAS='coolify' SERVER_IP='${VALID_IP}' ROOT_PASS='test' ADMIN_USER='${VALID_USER}' PUBKEY_FILE='${BATS_TEST_TMPDIR}/id_test.pub' SWAP_SIZE='${VALID_SWAP}' SERVER_TIMEZONE='UTC' TAILSCALE_DIRECT_WAN='false' TAILSCALE_AUTH_KEY='invalid'; validate_inputs" 2>&1
   assert_failure
   assert_output --partial "tskey-auth-"
 }
 
 @test "deploy: validate_inputs rejects invalid deploy mode" {
-  SERVER_IP="${VALID_IP}"
-  ROOT_PASS="testpass"
-  ADMIN_USER="${VALID_USER}"
-  TAILSCALE_AUTH_KEY="${VALID_TS_KEY}"
-  DEPLOY_MODE="invalid"
-  run bash -c "source '${DEPLOY_SCRIPT}'; SERVER_IP='${VALID_IP}' ROOT_PASS='test' ADMIN_USER='${VALID_USER}' TAILSCALE_AUTH_KEY='${VALID_TS_KEY}' DEPLOY_MODE='invalid' && validate_inputs" 2>&1
+  make_operator_key
+  run bash -c "source '${DEPLOY_SCRIPT}'; PAAS='coolify' SERVER_IP='${VALID_IP}' ROOT_PASS='test' ADMIN_USER='${VALID_USER}' PUBKEY_FILE='${BATS_TEST_TMPDIR}/id_test.pub' SWAP_SIZE='${VALID_SWAP}' SERVER_TIMEZONE='UTC' TAILSCALE_DIRECT_WAN='false' TAILSCALE_AUTH_KEY='${VALID_TS_KEY}' DEPLOY_MODE='invalid'; validate_inputs" 2>&1
   assert_failure
   assert_output --partial "'standard' or 'tunnel'"
 }
@@ -248,15 +276,15 @@ setup() {
 # ── Cloudflare API Mock Tests ─────────────────────────────────────────────────
 
 @test "deploy: cf_api constructs correct URL" {
-  # Mock curl to capture the URL
   run bash -c "
     source '${DEPLOY_SCRIPT}'
-    curl() { echo \"URL: \$3\"; }
-    export -f curl
+    curl() { printf 'ARG: %s\n' \"\$@\"; }
     CF_API_TOKEN='test-token'
-    cf_api GET '/zones' > /dev/null
+    cf_api GET '/zones'
   "
-  assert_output --partial "https://api.cloudflare.com/client/v4/zones"
+  assert_success
+  assert_output --partial "ARG: https://api.cloudflare.com/client/v4/zones"
+  refute_output --partial "test-token"
 }
 
 @test "deploy: cf_verify_token parses success response" {
@@ -452,142 +480,83 @@ setup() {
 # ── SSH Options ────────────────────────────────────────────────────────────────
 
 @test "deploy: SSH_OPTS requires strict host key checking" {
-  run bash -c "source '${DEPLOY_SCRIPT}'; init_ssh_options; echo \"\${SSH_OPTS}\""
+  run bash -c "source '${DEPLOY_SCRIPT}'; init_ssh_options; echo \"\${SSH_OPTS[*]}\""
   assert_output --partial "StrictHostKeyChecking=yes"
 }
 
 @test "deploy: SSH_OPTS sets connection timeout" {
-  run bash -c "source '${DEPLOY_SCRIPT}'; init_ssh_options; echo \"\${SSH_OPTS}\""
+  run bash -c "source '${DEPLOY_SCRIPT}'; init_ssh_options; echo \"\${SSH_OPTS[*]}\""
   assert_output --partial "ConnectTimeout="
 }
 
 # ── Idempotency ───────────────────────────────────────────────────────────────
 
 @test "deploy: cf_upsert_a_record updates existing record" {
-  run bash -c "
-    source '${DEPLOY_SCRIPT}'
-
-    call_count=0
-    deleted=''
-    cf_api() {
-      call_count=\$((call_count + 1))
-      if [[ \$call_count -eq 1 ]]; then
-        echo '{\"result\": [{\"id\": \"record123\"}, {\"id\": \"record456\"}]}'
-      else
-        if [[ \"\$1\" == 'DELETE' ]]; then
-          deleted=\"\$2\"
-        else
-          echo \"METHOD=\$1 ENDPOINT=\$2\" >&2
-        fi
-        echo '{\"success\": true}'
-      fi
-    }
-    export -f cf_api
-
-    CF_ZONE_ID='zone123'
-    cf_upsert_a_record 'app.example.com' '192.168.1.1' 'true' 2>&1
-    [[ \"\${deleted}\" == '/zones/zone123/dns_records/record456' ]]
+  make_cf_mock
+  echo '{"result": [{"id": "record123"}, {"id": "record456"}]}' > "${BATS_TEST_TMPDIR}/cf-A.json"
+  echo '{"result": [{"id": "cname789"}]}' > "${BATS_TEST_TMPDIR}/cf-CNAME.json"
+  run_with_cf_mock "
+    cf_upsert_a_record 'app.example.com' '192.168.1.1' 'true'
   "
-  assert_output --partial "METHOD=PUT"
+  assert_success
+  assert_output --partial "Updated A record: app.example.com"
+  grep -qxF 'PUT /zones/zone123/dns_records/record123' "${CF_CALLS}"
+  grep -qxF 'DELETE /zones/zone123/dns_records/record456' "${CF_CALLS}"
+  grep -qxF 'DELETE /zones/zone123/dns_records/cname789' "${CF_CALLS}"
+  run grep -q '^POST ' "${CF_CALLS}"
+  assert_failure
 }
 
 @test "deploy: cf_upsert_a_record creates new record when none exists" {
-  run bash -c "
-    source '${DEPLOY_SCRIPT}'
-
-    # Mock cf_api to return no existing record, then verify POST is called
-    call_count=0
-    cf_api() {
-      call_count=\$((call_count + 1))
-      if [[ \$call_count -eq 1 ]]; then
-        # First call: GET returns empty
-        echo '{\"result\": []}'
-      else
-        # Second call: POST create
-        echo \"METHOD=\$1 ENDPOINT=\$2\" >&2
-        echo '{\"success\": true}'
-      fi
-    }
-    export -f cf_api
-
-    CF_ZONE_ID='zone123'
-    cf_upsert_a_record 'app.example.com' '192.168.1.1' 'true' 2>&1
+  make_cf_mock
+  run_with_cf_mock "
+    cf_upsert_a_record 'app.example.com' '192.168.1.1' 'true'
   "
-  assert_output --partial "METHOD=POST"
+  assert_success
+  assert_output --partial "Created A record: app.example.com"
+  grep -qxF 'POST /zones/zone123/dns_records' "${CF_CALLS}"
+  run grep -qE '^(PUT|DELETE) ' "${CF_CALLS}"
+  assert_failure
 }
 
 @test "deploy: cf_upsert_a_record skips rewrite when existing record already matches" {
-  run bash -c "
-    source '${DEPLOY_SCRIPT}'
-
-    call_count=0
-    cf_api() {
-      call_count=\$((call_count + 1))
-      if [[ \$call_count -eq 1 ]]; then
-        echo '{\"result\": [{\"id\": \"record123\", \"content\": \"192.168.1.1\", \"proxied\": true}]}'
-      else
-        echo \"METHOD=\$1 ENDPOINT=\$2\" >&2
-        echo '{\"success\": true}'
-      fi
-    }
-    export -f cf_api
-
-    CF_ZONE_ID='zone123'
-    cf_upsert_a_record 'app.example.com' '192.168.1.1' 'true' 2>&1
-    [[ \"\${call_count}\" -eq 1 ]]
+  make_cf_mock
+  echo '{"result": [{"id": "record123", "content": "192.168.1.1", "proxied": true}]}' > "${BATS_TEST_TMPDIR}/cf-A.json"
+  run_with_cf_mock "
+    cf_upsert_a_record 'app.example.com' '192.168.1.1' 'true'
   "
+  assert_success
   assert_output --partial "A record unchanged: app.example.com → 192.168.1.1 (proxied=true)"
+  run grep -vq '^GET ' "${CF_CALLS}"
+  assert_failure
 }
 
 @test "deploy: cf_upsert_cname updates existing CNAME" {
-  run bash -c "
-    source '${DEPLOY_SCRIPT}'
-
-    call_count=0
-    deleted=''
-    cf_api() {
-      call_count=\$((call_count + 1))
-      if [[ \$call_count -eq 1 ]]; then
-        echo '{\"result\": [{\"id\": \"cname123\"}, {\"id\": \"cname456\"}]}'
-      else
-        if [[ \"\$1\" == 'DELETE' ]]; then
-          deleted=\"\$2\"
-        else
-          echo \"METHOD=\$1\" >&2
-        fi
-        echo '{\"success\": true}'
-      fi
-    }
-    export -f cf_api
-
-    CF_ZONE_ID='zone123'
-    cf_upsert_cname 'app.example.com' 'tunnel-id.cfargotunnel.com' 2>&1
-    [[ \"\${deleted}\" == '/zones/zone123/dns_records/cname456' ]]
+  make_cf_mock
+  echo '{"result": [{"id": "cname123"}, {"id": "cname456"}]}' > "${BATS_TEST_TMPDIR}/cf-CNAME.json"
+  echo '{"result": [{"id": "record789"}]}' > "${BATS_TEST_TMPDIR}/cf-A.json"
+  run_with_cf_mock "
+    cf_upsert_cname 'app.example.com' 'tunnel-id.cfargotunnel.com'
   "
-  assert_output --partial "METHOD=PUT"
+  assert_success
+  assert_output --partial "Updated CNAME: app.example.com"
+  grep -qxF 'PUT /zones/zone123/dns_records/cname123' "${CF_CALLS}"
+  grep -qxF 'DELETE /zones/zone123/dns_records/cname456' "${CF_CALLS}"
+  grep -qxF 'DELETE /zones/zone123/dns_records/record789' "${CF_CALLS}"
+  run grep -q '^POST ' "${CF_CALLS}"
+  assert_failure
 }
 
 @test "deploy: cf_upsert_cname skips rewrite when existing CNAME already matches" {
-  run bash -c "
-    source '${DEPLOY_SCRIPT}'
-
-    call_count=0
-    cf_api() {
-      call_count=\$((call_count + 1))
-      if [[ \$call_count -eq 1 ]]; then
-        echo '{\"result\": [{\"id\": \"cname123\", \"content\": \"tunnel-id.cfargotunnel.com\", \"proxied\": true}]}'
-      else
-        echo \"METHOD=\$1\" >&2
-        echo '{\"success\": true}'
-      fi
-    }
-    export -f cf_api
-
-    CF_ZONE_ID='zone123'
-    cf_upsert_cname 'app.example.com' 'tunnel-id.cfargotunnel.com' 2>&1
-    [[ \"\${call_count}\" -eq 1 ]]
+  make_cf_mock
+  echo '{"result": [{"id": "cname123", "content": "tunnel-id.cfargotunnel.com", "proxied": true}]}' > "${BATS_TEST_TMPDIR}/cf-CNAME.json"
+  run_with_cf_mock "
+    cf_upsert_cname 'app.example.com' 'tunnel-id.cfargotunnel.com'
   "
+  assert_success
   assert_output --partial "CNAME unchanged: app.example.com → tunnel-id.cfargotunnel.com"
+  run grep -vq '^GET ' "${CF_CALLS}"
+  assert_failure
 }
 
 # ── Error Handling ────────────────────────────────────────────────────────────

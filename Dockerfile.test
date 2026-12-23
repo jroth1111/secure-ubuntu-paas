@@ -101,5 +101,4 @@ RUN chmod +x /usr/sbin/sysctl
 # SSH host keys + runtime dir
 RUN ssh-keygen -A && mkdir -p /run/sshd
 
-VOLUME ["/sys/fs/cgroup"]
 CMD ["/lib/systemd/systemd"]

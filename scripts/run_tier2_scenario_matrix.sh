@@ -190,9 +190,12 @@ while IFS=$'\t' read -r scenario_id scenario_title scenario_filter; do
   docker_retry run -d --name "${name}" \
     "${TIER2_CONTAINER_SECURITY_ARGS[@]}" \
     --tmpfs /tmp --tmpfs /run \
-    -v /sys/fs/cgroup:/sys/fs/cgroup:ro \
     -v "${REPO_ROOT}:${WORKSPACE}:ro" "${IMAGE}" >/dev/null
   sleep 3
+  if [[ "$(docker inspect --format '{{.State.Running}}' "${name}")" != true ]]; then
+    printf 'ERROR: the systemd container exited at start; its log:\n' >&2
+    docker logs "${name}" >&2 || true
+  fi
 
   if docker_retry exec "${name}" bats --filter "${scenario_filter}" "${BATS_FILE}" >"${log_file}" 2>&1; then
     rc=0

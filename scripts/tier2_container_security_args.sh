@@ -28,4 +28,6 @@ declare -ag TIER2_CONTAINER_SECURITY_ARGS=(
   --cap-add=SYS_PTRACE
   --cap-add=SYS_RESOURCE
   --cgroupns=private
+  # systemd must create its own control groups; the private namespace keeps it to this container's.
+  --security-opt=writable-cgroups=true
 )

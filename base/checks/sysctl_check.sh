@@ -13,6 +13,8 @@ sysctl_check() {
     [net.ipv4.conf.default.secure_redirects]="0"
     [net.ipv6.conf.all.accept_ra]="0"
     [net.ipv6.conf.default.accept_ra]="0"
+    [net.ipv6.conf.all.accept_redirects]="0"
+    [net.ipv6.conf.default.accept_redirects]="0"
     [net.ipv4.tcp_timestamps]="0"
     [net.core.bpf_jit_harden]="2"
     [net.core.bpf_jit_kallsyms]="0"
@@ -44,6 +46,28 @@ sysctl_check() {
       record "FAIL" "sysctl: ${key}" "expected ${expected}, got ${val}"
     fi
   done
+
+  # "all" and "default" do not describe an IPv6 interface that existed before
+  # they were set, so read every interface's own value.
+  local iface_path iface seen="false" accepting=""
+  for iface_path in "${PROC_SYS_NET:-/proc/sys/net}"/ipv6/conf/*/accept_redirects; do
+    [[ -r "${iface_path}" ]] || continue
+    iface="${iface_path%/accept_redirects}"
+    iface="${iface##*/}"
+    [[ "${iface}" != "lo" ]] || continue
+    seen="true"
+    val="$(cat "${iface_path}" 2>/dev/null || echo 0)"
+    [[ "${val}" == "0" ]] || accepting+="${accepting:+ }${iface}"
+  done
+  if [[ "${seen}" == "false" ]]; then
+    record "INFO" "sysctl: IPv6 redirects refused on every interface" "no IPv6 interface settings available"
+  elif [[ -z "${accepting}" ]]; then
+    record "PASS" "sysctl: IPv6 redirects refused on every interface"
+  elif [[ "${IS_CONTAINER}" == "true" ]]; then
+    record "INFO" "sysctl: IPv6 redirects refused on every interface" "container namespace accepts them on: ${accepting}"
+  else
+    record "FAIL" "sysctl: IPv6 redirects refused on every interface" "accepted on: ${accepting}"
+  fi
 
   # BBR congestion control (informational — depends on kernel module availability)
   local bbr_val

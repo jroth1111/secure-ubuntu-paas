@@ -346,6 +346,11 @@ assert_sshd_effective() {
   fi
   grep -q "^permitemptypasswords no$" <<< "${effective}" || return 1
   grep -q "^compression no$" <<< "${effective}" || return 1
+  # sshd keeps the first value it reads, so a drop-in that sorts before ours wins.
+  grep -q "^allowtcpforwarding ${SSH_TCP_FORWARDING:-no}$" <<< "${effective}" || return 1
+  grep -q "^allowstreamlocalforwarding no$" <<< "${effective}" || return 1
+  grep -q "^allowagentforwarding no$" <<< "${effective}" || return 1
+  grep -q "^x11forwarding no$" <<< "${effective}" || return 1
   grep -q "chacha20-poly1305@openssh.com" <<< "${effective}" || return 1
   grep -q "hmac-sha2-512-etm@openssh.com" <<< "${effective}" || return 1
   grep -q "sntrup761x25519-sha512@openssh.com" <<< "${effective}" || return 1
@@ -528,7 +533,8 @@ AuthenticationMethods publickey
 AllowUsers ${global_allow_users}
 X11Forwarding no
 AllowAgentForwarding no
-AllowTcpForwarding no
+AllowTcpForwarding ${SSH_TCP_FORWARDING:-no}
+AllowStreamLocalForwarding no
 Compression no
 MaxAuthTries 3
 MaxSessions 3
@@ -573,7 +579,7 @@ EOF
   effective="$(sshd -T 2>/dev/null || true)"
   if ! assert_sshd_effective "${effective}"; then
     restore_ssh_dropin "${backup}"
-    die "sshd -T did not match expected hardened values."
+    die "sshd -T did not match expected hardened values. Check /etc/ssh/sshd_config.d for a file that sorts before ${SSH_DROPIN_FILE##*/}: sshd keeps the first value it reads."
   fi
 
   local match_effective

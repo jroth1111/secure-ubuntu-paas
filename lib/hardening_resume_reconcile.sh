@@ -155,6 +155,12 @@ if command -v sysctl >/dev/null 2>&1; then
     iface="${iface##*/}"
     sysctl -w "net.ipv6.conf.${iface}.accept_ra=0" >/dev/null
   done
+  for iface_path in /proc/sys/net/ipv6/conf/*/accept_redirects; do
+    iface="${iface_path%/accept_redirects}"
+    iface="${iface##*/}"
+    # A container interface can disappear between the listing and the write.
+    sysctl -w "net.ipv6.conf.${iface}.accept_redirects=0" >/dev/null 2>&1 || [[ ! -e "${iface_path}" ]]
+  done
 fi
 
 # Audit attribution: keep loginuid immutable after it is assigned.  This is
@@ -425,6 +431,12 @@ for iface_path in /proc/sys/net/ipv6/conf/*/accept_ra; do
   iface="${iface_path%/accept_ra}"
   iface="${iface##*/}"
   sysctl -w "net.ipv6.conf.${iface}.accept_ra=0" >/dev/null
+done
+for iface_path in /proc/sys/net/ipv6/conf/*/accept_redirects; do
+  iface="${iface_path%/accept_redirects}"
+  iface="${iface##*/}"
+  # A container interface can disappear between the listing and the write.
+  sysctl -w "net.ipv6.conf.${iface}.accept_redirects=0" >/dev/null 2>&1 || [[ ! -e "${iface_path}" ]]
 done
 SYSCTLEOF
   chmod 0750 "${sysctl_reconcile_dest}"

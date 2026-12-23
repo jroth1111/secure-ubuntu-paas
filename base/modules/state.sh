@@ -46,6 +46,7 @@ docker_ssh_cidrs=${cidr_csv}
 docker_nproc_hard=${DOCKER_NPROC_HARD}
 docker_nproc_soft=${DOCKER_NPROC_SOFT}
 allowed_privileged_containers=${ALLOWED_PRIVILEGED_CONTAINERS}
+ssh_tcp_forwarding=${SSH_TCP_FORWARDING:-no}
 tailscale_direct_wan=${TAILSCALE_DIRECT_WAN}
 bind_dashboard_to_tailscale=${BIND_DASHBOARD_TO_TAILSCALE}
 install_tailscale=${INSTALL_TAILSCALE}

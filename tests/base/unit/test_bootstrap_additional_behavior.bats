@@ -513,6 +513,14 @@ EOF
   grep -q '^    PermitRootLogin prohibit-password$' "${SSH_DROPIN_FILE}" || return 1
   grep -q '^    AllowUsers root$' "${SSH_DROPIN_FILE}" || return 1
   ! grep -q '^AllowUsers .*dokployadmin' "${SSH_DROPIN_FILE}" || return 1
+  grep -q '^AllowTcpForwarding no$' "${SSH_DROPIN_FILE}" || return 1
+  grep -q '^AllowStreamLocalForwarding no$' "${SSH_DROPIN_FILE}" || return 1
+
+  SSH_TCP_FORWARDING="local"
+  run configure_ssh
+  assert_success
+  grep -q '^AllowTcpForwarding local$' "${SSH_DROPIN_FILE}" || return 1
+  grep -q '^AllowStreamLocalForwarding no$' "${SSH_DROPIN_FILE}" || return 1
 
   rm -rf "${tmpdir}"
 }

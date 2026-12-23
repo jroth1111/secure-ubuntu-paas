@@ -17,6 +17,16 @@ setup() {
   assert_success
 }
 
+@test "Dokploy maintenance: recovery archives leave out only source that Git can restore" {
+  run python3 "${PROJECT_ROOT}/tests/overlays/dokploy/unit/test_controlplane_backup.py"
+  assert_success
+}
+
+@test "Dokploy maintenance: superseded image builds are removed together with their pins" {
+  run python3 "${PROJECT_ROOT}/tests/overlays/dokploy/unit/test_image_retention.py"
+  assert_success
+}
+
 @test "Dokploy maintenance: every file the installer and image recipe name exists" {
   local maintenance="${PROJECT_ROOT}/overlays/dokploy/maintenance" name
   for name in $(sed -n 's/^for file in \(.*\); do$/\1/p' "${maintenance}/install.sh") \

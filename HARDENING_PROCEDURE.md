@@ -57,6 +57,7 @@ Optional:
 - `STRICT_DOCKER_SSH_CIDRS` (default `true`) — use discovered Docker bridge CIDRs for SSH/UFW allowlists (`false` uses broad compatibility CIDRs)
 - `DOCKER_NPROC_HARD` (default `8192`) — Docker default `nproc` hard limit
 - `DOCKER_NPROC_SOFT` (default `4096`) — Docker default `nproc` soft limit
+- `SSH_TCP_FORWARDING` (default `no`) — SSH port forwarding. Set `local` when an operator needs `ssh -L` or `ssh -D` to reach a service that listens only on the server's loopback address; remote forwarding (`-R`), Unix-socket, agent and X11 forwarding stay off in both modes. Do not add your own drop-in for this: sshd keeps the first value it reads, and the validator fails when any file sorts before the managed one.
 - `INSECURE_ENV` (default `false`) — allow env files with loose permissions (not recommended)
 - `BIND_DASHBOARD_TO_TAILSCALE` (default `false`) — install watchdog to re-enforce Tailscale-only UFW rules for management ports
 

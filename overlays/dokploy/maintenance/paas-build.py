@@ -67,8 +67,18 @@ def bound_keepers(image_id):
         created=output('docker','inspect','--format','{{.Created}}',name)
         candidate_id=output('docker','inspect','--format','{{.Image}}',name)
         candidates.append((created,name,candidate_id))
+    protected.update(candidate_id for _,_,candidate_id in sorted(candidates)[-3:])
     for _,name,candidate_id in sorted(candidates)[:-3]:
         if candidate_id not in protected:call('docker','rm','-f','-v',name)
+    prune_images(protected)
+def prune_images(protected):
+    # Removing a pin leaves its image behind, about 2.5 GB for each Dokploy build.
+    # Never forced: Docker refuses an image that any container still uses.
+    repository='local/paas-'+component+'-hardened'
+    for line in output('docker','image','ls','--no-trunc','--format','{{.ID}} {{.Tag}}',repository).splitlines():
+        image_id,_,tag=line.partition(' ')
+        if image_id in protected or not re.fullmatch('(sha|build)-[a-f0-9]+',tag):continue
+        subprocess.run(['docker','image','rm',repository+':'+tag],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 dokploy_recipe=['Dockerfile.dokploy','security-floors.json','patch-node-tooling.cjs','verify-floors.cjs','rebuild-esbuild.py','.dockerignore']
 files=[*dokploy_recipe,'Dockerfile.postgres','test-pair.py']
 recipe_files=['Dockerfile.postgres'] if component=='postgres' else dokploy_recipe

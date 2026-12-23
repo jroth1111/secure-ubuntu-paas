@@ -9,6 +9,29 @@ recipient=pathlib.Path('/var/lib/server-hardening/backup-recipient')
 info=recipient.lstat()
 if not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or stat.S_IMODE(info.st_mode)!=0o600:raise RuntimeError('Unsafe recipient file')
 def command(*args):return subprocess.check_output(args,stderr=subprocess.DEVNULL)
+def recoverable_files(folder):
+    """Files of application checkouts that their Git remote already holds unchanged.
+
+    Without this every archive repeats each application's source, and one large
+    repository can push the snapshot over its size limit and stop the updates.
+    """
+    files=set();commits={}
+    for marker in sorted(folder.rglob('.git')):
+        if marker.is_symlink() or not marker.is_dir():continue
+        checkout=marker.parent
+        def git(*args):
+            return subprocess.run(['git','-c','safe.directory='+str(checkout),'-c','core.fsmonitor=false','-C',str(checkout),*args],
+                check=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=60,
+                env={'PATH':'/usr/bin:/bin','HOME':'/nonexistent','GIT_CONFIG_NOSYSTEM':'1','GIT_OPTIONAL_LOCKS':'0'}).stdout
+        try:
+            commit=git('rev-parse','HEAD').decode().strip()
+            if not git('branch','--remotes','--contains',commit).strip():continue
+            changed=git('diff','--no-ext-diff','--name-only','-z','HEAD').split(b'\0')
+            unchanged=set(git('ls-files','-z').split(b'\0'))-set(changed)-{b''}
+        except (OSError,subprocess.SubprocessError):continue
+        files.update(checkout/os.fsdecode(name) for name in unchanged)
+        commits[checkout.relative_to(folder).as_posix()]=commit
+    return files,commits
 pg=command('docker','ps','-q','--filter','label=com.docker.swarm.service.name=dokploy-postgres').decode().split();assert len(pg)==1
 dump=subprocess.Popen(['docker','exec',pg[0],'pg_dump','-U','dokploy','-d','dokploy','--no-owner','--no-acl'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
 database=dump.stdout.read(64*1024**2+1)
@@ -31,7 +54,7 @@ docker_config=pathlib.Path(command('docker','volume','inspect','--format','{{.Mo
 assert docker_config==pathlib.Path('/var/lib/docker/volumes/dokploy/_data')
 name='controlplane-'+time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())+'-'+secrets.token_hex(3)+'.tar.gz.age'
 fd,tmp=tempfile.mkstemp(prefix='.encrypted-',dir=root)
-count=0;total=0;encrypt=None
+count=0;total=0;encrypt=None;checkouts={}
 try:
     with os.fdopen(fd,'wb') as ciphertext:
         encrypt=subprocess.Popen(['age','-r',recipient.read_text().strip()],stdin=subprocess.PIPE,stdout=ciphertext,stderr=subprocess.DEVNULL)
@@ -42,9 +65,11 @@ try:
             memory('swarm-secrets.json',json.dumps(secret_values).encode())
             for prefix,folder in [('config',pathlib.Path('/etc/dokploy')),('docker-config',docker_config)]:
                 assert folder.is_dir() and not folder.is_symlink()
+                recoverable,commits=recoverable_files(folder)
+                checkouts.update((prefix+'/'+name,commit) for name,commit in commits.items())
                 for path in sorted(folder.rglob('*')):
                     if path.is_symlink() or not path.is_file():continue
-                    if 'logs' in path.relative_to(folder).parts or '.git' in path.parts:continue
+                    if 'logs' in path.relative_to(folder).parts or '.git' in path.parts or path in recoverable:continue
                     relative=path.relative_to(folder)
                     fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
                     with os.fdopen(fd,'rb') as original:
@@ -56,7 +81,7 @@ try:
                         after=os.fstat(original.fileno())
                         if (before.st_size,before.st_mtime_ns)!=(after.st_size,after.st_mtime_ns):raise RuntimeError('Configuration changed during backup')
                         count+=1
-            memory('manifest.json',json.dumps({'createdAt':int(time.time()),'configurationFiles':count,'postgresMajor':16}).encode())
+            memory('manifest.json',json.dumps({'createdAt':int(time.time()),'configurationFiles':count,'postgresMajor':16,'gitCheckouts':checkouts}).encode())
         encrypt.stdin.close()
         assert encrypt.wait(timeout=120)==0
         ciphertext.flush();os.fsync(ciphertext.fileno())
@@ -64,7 +89,7 @@ try:
     digest=hashlib.sha256()
     with target.open('rb') as ciphertext:
         for block in iter(lambda:ciphertext.read(1048576),b''):digest.update(block)
-    result={'archive':str(target),'sha256':digest.hexdigest(),'bytes':target.stat().st_size,'configurationFiles':count,'swarmSecrets':len(secret_values),'createdAt':int(time.time())}
+    result={'archive':str(target),'sha256':digest.hexdigest(),'bytes':target.stat().st_size,'configurationFiles':count,'gitCheckouts':len(checkouts),'swarmSecrets':len(secret_values),'createdAt':int(time.time())}
     fd,record=tempfile.mkstemp(prefix='.receipt-',dir=root)
     with os.fdopen(fd,'w') as output:json.dump(result,output);output.flush();os.fsync(output.fileno())
     os.replace(record,root/'latest.json')

@@ -11,6 +11,10 @@ ssh_check() {
     [authenticationmethods]="publickey"
     [permitemptypasswords]="no"
     [compression]="no"
+    [allowtcpforwarding]="${SSH_TCP_FORWARDING:-no}"
+    [allowstreamlocalforwarding]="no"
+    [allowagentforwarding]="no"
+    [x11forwarding]="no"
   )
 
   for field in "${!ssh_expects[@]}"; do
@@ -22,6 +26,19 @@ ssh_check() {
       record "FAIL" "ssh: ${field}" "expected ${expected}, got ${val:-<empty>}"
     fi
   done
+  # sshd keeps the first value it reads, so name every drop-in that sorts before
+  # the managed one: any of them can silently replace a hardened setting.
+  local early_dropin early_dropins=""
+  for early_dropin in "${SSHD_DROPIN_DIR:-/etc/ssh/sshd_config.d}"/*.conf; do
+    [[ -e "${early_dropin}" ]] || continue
+    early_dropin="${early_dropin##*/}"
+    [[ "${early_dropin}" < "00-base-hardening.conf" ]] && early_dropins+="${early_dropins:+ }${early_dropin}"
+  done
+  if [[ -z "${early_dropins}" ]]; then
+    record "PASS" "ssh: no drop-in overrides the managed policy"
+  else
+    record "FAIL" "ssh: no drop-in overrides the managed policy" "read before 00-base-hardening.conf: ${early_dropins}"
+  fi
 
   if grep -q "chacha20-poly1305@openssh.com" <<< "${effective}"; then
     record "PASS" "ssh: cipher restrictions present"
@@ -147,6 +164,9 @@ ssh_check() {
       if [[ "${PAAS}" == "dokploy" ]]; then
         if [[ -s "${root_auth}" && "${root_auth_mode}" == "600" ]]; then
           record "PASS" "ssh: Dokploy root authorized_keys restricted to Tailscale policy"
+          # Keys handed to a temporary agent or operator stay valid until removed.
+          record "INFO" "ssh: root key count" \
+            "$(grep -cvE '^[[:space:]]*(#|$)' "${root_auth}" || true) in ${root_auth}; remove each key that is no longer used"
         else
           record "FAIL" "ssh: Dokploy root authorized_keys restricted to Tailscale policy" \
             "expected a non-empty mode-600 root key file, got mode=${root_auth_mode:-<empty>}"

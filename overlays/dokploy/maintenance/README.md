@@ -64,7 +64,10 @@ receipts live under `/var/lib/server-hardening/paas-images`; the validator requi
 actual base-label/image-ID provenance, not merely a local image name.
 
 Recovery archives include database, service definitions, configuration, registry
-credentials and mounted Swarm secrets. Plaintext is confined to RAM/pipes; only
+credentials and mounted Swarm secrets. Unchanged source files of an application
+checkout are left out when its Git remote holds that commit; `manifest.json`
+lists each checkout and commit, so clone those again after a restore. Local
+changes and untracked files such as `.env` are always kept. Plaintext is confined to RAM/pipes; only
 `age` ciphertext is written. The operator's off-server SSH private key decrypts
 the archives. Automatic off-server replication needs an explicitly configured
 destination. Restore drills and secret presence checks must be performed.

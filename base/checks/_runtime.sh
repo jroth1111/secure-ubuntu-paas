@@ -118,6 +118,7 @@ load_state_context() {
   STRICT_DOCKER_SSH_CIDRS="${strict_docker_ssh_cidrs:-false}"
   DOCKER_SSH_CIDRS="${docker_ssh_cidrs:-10.0.0.0/8,172.16.0.0/12}"
   ALLOWED_PRIVILEGED_CONTAINERS="${allowed_privileged_containers:-}"
+  SSH_TCP_FORWARDING="${ssh_tcp_forwarding:-no}"
   TAILSCALE_DIRECT_WAN="${tailscale_direct_wan:-auto}"
   UPDATE_PROFILE="${update_profile:-}"
   DOCKER_PRESENT="${docker_present:-false}"

@@ -65,6 +65,10 @@ net.ipv4.conf.all.accept_redirects = 0
 net.ipv4.conf.default.accept_redirects = 0
 net.ipv6.conf.all.accept_redirects = 0
 net.ipv6.conf.default.accept_redirects = 0
+# The kernel copies neither "all" nor "default" to an IPv6 interface that already
+# exists, so the WAN interface kept accepting redirects. The pattern reaches it at
+# boot; "-" tolerates hosts without IPv6.
+-net.ipv6.conf.*.accept_redirects = 0
 net.ipv4.conf.all.send_redirects = 0
 net.ipv4.conf.default.send_redirects = 0
 net.ipv4.conf.all.accept_source_route = 0
@@ -163,6 +167,12 @@ SYSCTL_SWAP
       iface="${iface_path%/accept_ra}"
       iface="${iface##*/}"
       sysctl -w "net.ipv6.conf.${iface}.accept_ra=0" >/dev/null
+    done
+    for iface_path in /proc/sys/net/ipv6/conf/*/accept_redirects; do
+      iface="${iface_path%/accept_redirects}"
+      iface="${iface##*/}"
+      # A container interface can disappear between the listing and the write.
+      sysctl -w "net.ipv6.conf.${iface}.accept_redirects=0" >/dev/null 2>&1 || [[ ! -e "${iface_path}" ]]
     done
   fi
 

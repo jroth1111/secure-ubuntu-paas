@@ -762,6 +762,10 @@ authenticationmethods publickey
 allowusers testadmin
 permitemptypasswords no
 compression no
+allowtcpforwarding no
+allowstreamlocalforwarding no
+allowagentforwarding no
+x11forwarding no
 ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com
 macs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
 kexalgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org
@@ -783,6 +787,10 @@ authenticationmethods publickey
 allowusers testadmin
 permitemptypasswords no
 compression no
+allowtcpforwarding no
+allowstreamlocalforwarding no
+allowagentforwarding no
+x11forwarding no
 ciphers chacha20-poly1305@openssh.com"
   run assert_sshd_effective "${effective}"
   assert_failure
@@ -801,11 +809,52 @@ authenticationmethods publickey
 allowusers testadmin
 permitemptypasswords no
 compression no
+allowtcpforwarding no
+allowstreamlocalforwarding no
+allowagentforwarding no
+x11forwarding no
 ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com
 macs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
 kexalgorithms curve25519-sha256
 hostkeyalgorithms ssh-ed25519,rsa-sha2-512,rsa-sha2-256"
   run assert_sshd_effective "${effective}"
+  assert_failure
+}
+
+@test "assert_sshd_effective: forwarding must match the chosen policy" {
+  ADMIN_USER="testadmin"
+  SSH_PORT="2222"
+  effective() {
+    cat <<SSHD
+port 2222
+permitrootlogin no
+passwordauthentication no
+kbdinteractiveauthentication no
+pubkeyauthentication yes
+authenticationmethods publickey
+allowusers testadmin
+permitemptypasswords no
+compression no
+allowtcpforwarding $1
+allowstreamlocalforwarding $2
+allowagentforwarding no
+x11forwarding no
+ciphers chacha20-poly1305@openssh.com
+macs hmac-sha2-512-etm@openssh.com
+kexalgorithms sntrup761x25519-sha512@openssh.com
+hostkeyalgorithms ssh-ed25519
+SSHD
+  }
+  run assert_sshd_effective "$(effective yes no)"
+  assert_failure
+  run assert_sshd_effective "$(effective local no)"
+  assert_failure
+  run assert_sshd_effective "$(effective no yes)"
+  assert_failure
+  SSH_TCP_FORWARDING="local"
+  run assert_sshd_effective "$(effective local no)"
+  assert_success
+  run assert_sshd_effective "$(effective yes no)"
   assert_failure
 }
 
@@ -1453,6 +1502,27 @@ authenticationmethods publickey"
   run bash -c 'source "'"${SCRIPT}"'" && parse_args --update-profile balanced && echo "${UPDATE_PROFILE}"'
   assert_success
   assert_output --partial "balanced"
+}
+
+@test "parse_args: --ssh-tcp-forwarding sets value" {
+  run bash -c 'source "'"${SCRIPT}"'" && parse_args --ssh-tcp-forwarding local && echo "${SSH_TCP_FORWARDING}"'
+  assert_success
+  assert_output --partial "local"
+}
+
+@test "validate_inputs: SSH_TCP_FORWARDING accepts only no and local" {
+  local mode
+  ADMIN_USER="testadmin"
+  ADMIN_PUBKEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyData test@test"
+  for mode in no local; do
+    SSH_TCP_FORWARDING="${mode}"
+    run validate_inputs
+    refute_output --partial "SSH_TCP_FORWARDING must be"
+  done
+  SSH_TCP_FORWARDING="yes"
+  run validate_inputs
+  assert_failure
+  assert_output --partial "SSH_TCP_FORWARDING must be one of: no, local"
 }
 
 @test "parse_args: --allowed-privileged-containers sets value" {

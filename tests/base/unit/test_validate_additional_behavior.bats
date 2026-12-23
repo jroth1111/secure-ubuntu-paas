@@ -94,6 +94,7 @@ timezone=Australia/Melbourne
 docker_present=true
 docker_rules_applied=true
 allowed_privileged_containers=coolify-proxy,forgejo-dind
+ssh_tcp_forwarding=local
 STATE
 
   STATE_FILE="${state}"
@@ -108,6 +109,7 @@ STATE
   [ "${DOCKER_RULES_APPLIED}" = "true" ]
   [ "${CONFIGURED_TIMEZONE}" = "Australia/Melbourne" ]
   [ "${ALLOWED_PRIVILEGED_CONTAINERS}" = "coolify-proxy,forgejo-dind" ]
+  [ "${SSH_TCP_FORWARDING}" = "local" ]
 
   rm -f "${state}"
 }
@@ -2931,6 +2933,56 @@ SSHD
   json="$(emit_validate_results_json)"
   assert_json_check_status "${json}" "sysctl: net.ipv4.tcp_syncookies=1" "PASS"
   assert_json_check_status "${json}" "sysctl: vm.swappiness=10" "PASS"
+}
+
+@test "sysctl_check: reads the IPv6 redirect setting of every interface" {
+  local name="sysctl: IPv6 redirects refused on every interface" iface
+  PROC_SYS_NET="${BATS_TEST_TMPDIR}/net"
+  sysctl() { echo 0; }
+  sysctl_check
+  assert_json_check_status "$(emit_validate_results_json)" "${name}" "INFO"
+
+  for iface in all default lo eth0 docker0; do
+    mkdir -p "${PROC_SYS_NET}/ipv6/conf/${iface}"
+    echo 0 > "${PROC_SYS_NET}/ipv6/conf/${iface}/accept_redirects"
+  done
+  echo 1 > "${PROC_SYS_NET}/ipv6/conf/lo/accept_redirects"
+  reset_validate_runtime
+  sysctl_check
+  assert_json_check_status "$(emit_validate_results_json)" "${name}" "PASS"
+
+  echo 1 > "${PROC_SYS_NET}/ipv6/conf/eth0/accept_redirects"
+  reset_validate_runtime
+  sysctl_check
+  assert_json_check_status "$(emit_validate_results_json)" "${name}" "FAIL"
+  assert_json_check_detail_contains "$(emit_validate_results_json)" "${name}" "accepted on: eth0"
+}
+
+@test "ssh_check: forwarding must match the recorded policy and no drop-in may sort first" {
+  SSHD_DROPIN_DIR="${BATS_TEST_TMPDIR}/sshd_config.d"
+  mkdir -p "${SSHD_DROPIN_DIR}"
+  touch "${SSHD_DROPIN_DIR}/00-base-hardening.conf" "${SSHD_DROPIN_DIR}/50-cloud-init.conf"
+  MOCK_FORWARDING="local"
+  sshd() {
+    [[ "$1" == "-T" ]] || return 0
+    printf '%s\n' "allowtcpforwarding ${MOCK_FORWARDING}" 'allowstreamlocalforwarding no' \
+      'allowagentforwarding no' 'x11forwarding no'
+  }
+  local json
+  ssh_check
+  json="$(emit_validate_results_json)"
+  assert_json_check_status "${json}" "ssh: allowtcpforwarding" "FAIL"
+  assert_json_check_status "${json}" "ssh: allowstreamlocalforwarding=no" "PASS"
+  assert_json_check_status "${json}" "ssh: no drop-in overrides the managed policy" "PASS"
+
+  reset_validate_runtime
+  SSH_TCP_FORWARDING="local"
+  touch "${SSHD_DROPIN_DIR}/00-allow-tcp-forwarding.conf"
+  ssh_check
+  json="$(emit_validate_results_json)"
+  assert_json_check_status "${json}" "ssh: allowtcpforwarding=local" "PASS"
+  assert_json_check_status "${json}" "ssh: no drop-in overrides the managed policy" "FAIL"
+  assert_json_check_detail_contains "${json}" "ssh: no drop-in overrides the managed policy" "00-allow-tcp-forwarding.conf"
 }
 
 @test "kernel_modules_check: PASS when all modules blocked and none resident" {

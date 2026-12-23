@@ -30,6 +30,21 @@ setup() {
   assert_output --partial 'install_rsyslog_tmpfiles_override'
 }
 
+@test "hardening_resume_reconcile_script: recorded tunnel mode follows the firewall setting" {
+  command -v flock >/dev/null || skip "flock is not installed"
+  local root="${BATS_TEST_TMPDIR}" block
+  block="$(hardening_resume_reconcile_script | awk '/if grep -q .\^tunnel_mode=/ {inside=1} inside {print} inside && /^  fi$/ {exit}')"
+  [ -n "${block}" ]
+  block="${block//\/var\/lib\/server-hardening/${root}}"
+  printf 'admin_user=ops\ntunnel_mode=false\npaas=dokploy\n' > "${root}/state"
+  chmod 0640 "${root}/state"
+  run bash -euc "docker_user_tunnel_mode=true; ${block}"
+  assert_success
+  run cat "${root}/state"
+  assert_output $'admin_user=ops\ntunnel_mode=true\npaas=dokploy'
+  [ "$(stat -c '%a' "${root}/state")" = 640 ]
+}
+
 @test "docker_audit_runtime_reconcile_script: distinguishes loaded rules from immutable reboot debt" {
   run docker_audit_runtime_reconcile_script
 

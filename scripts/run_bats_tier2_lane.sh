@@ -26,10 +26,12 @@ docker_retry() {
   local delay="${DOCKER_CMD_RETRY_DELAY:-2}"
   local i rc
   for ((i = 1; i <= attempts; i++)); do
-    if docker "$@"; then
-      return 0
+    rc=0
+    docker "$@" || rc=$?
+    # Only 125 means Docker itself failed; any other status is the command's own answer.
+    if ((rc != 125)); then
+      return "${rc}"
     fi
-    rc=$?
     if ((i < attempts)); then
       sleep "${delay}"
     fi

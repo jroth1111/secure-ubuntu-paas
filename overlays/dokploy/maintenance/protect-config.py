@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Close the permission window for all app deployment logs, without reading them."""
 import itertools,os,pathlib,stat
-for folder in ['/etc/dokploy/logs','/etc/dokploy/compose','/etc/dokploy/paas-hardening']:
+for folder in ['/etc/dokploy/logs','/etc/dokploy/compose','/etc/dokploy/paas-hardening','/etc/dokploy/ssh']:
     root=pathlib.Path(folder)
     if not root.exists():continue
     if root.is_symlink() or not root.is_dir():raise SystemExit('Unsafe config root')

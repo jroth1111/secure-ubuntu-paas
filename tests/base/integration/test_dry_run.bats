@@ -29,6 +29,12 @@ run_dry_run() {
 }
 
 setup_file() {
+  # The container has no Tailscale; the SSH socket step asks its command for the address.
+  mkdir -p "${BATS_FILE_TMPDIR}/bin"
+  printf '#!/bin/sh\necho 100.64.0.1\n' > "${BATS_FILE_TMPDIR}/bin/tailscale"
+  chmod 0755 "${BATS_FILE_TMPDIR}/bin/tailscale"
+  export PATH="${BATS_FILE_TMPDIR}/bin:${PATH}"
+
   # Create a dummy tailscale0 interface for the script to detect
   ip link add tailscale0 type dummy 2>/dev/null || true
   ip addr add 100.64.0.1/32 dev tailscale0 2>/dev/null || true

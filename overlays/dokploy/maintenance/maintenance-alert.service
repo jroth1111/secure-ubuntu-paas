@@ -1,0 +1,15 @@
+[Unit]
+Description=Report maintenance that has not succeeded for a day
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/paas-maintenance-alert
+TimeoutStartSec=2min
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/server-hardening
+MemoryMax=128M

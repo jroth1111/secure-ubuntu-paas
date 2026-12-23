@@ -1,0 +1,29 @@
+ARG NODE_IMAGE=node:24-bookworm
+ARG BASE_IMAGE=dokploy/dokploy:latest
+ARG GO_IMAGE=golang:bookworm
+FROM ${BASE_IMAGE} AS published
+FROM ${GO_IMAGE} AS native_compilers
+ENV CGO_ENABLED=0 GOMAXPROCS=2 GOTOOLCHAIN=local
+RUN apt-get update && apt-get install -y python3 && rm -rf /var/lib/apt/lists/*
+COPY --from=published /app/node_modules /modules
+COPY rebuild-esbuild.py /usr/local/lib/rebuild-esbuild.py
+RUN python3 /usr/local/lib/rebuild-esbuild.py
+FROM ${NODE_IMAGE} AS tooling
+ARG NPM_VERSION
+RUN npm install -g "npm@${NPM_VERSION}"
+FROM ${BASE_IMAGE} AS hardened
+ARG BASE_IMAGE
+LABEL org.opencontainers.image.base.name=${BASE_IMAGE}
+LABEL local.paas.security-layer="20261224-published-v4"
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get upgrade -y && apt-get clean && rm -rf /var/lib/apt/lists/*
+# Unused builders: apps here build with Nixpacks, a Dockerfile or Compose.
+RUN rm -rf /usr/local/bin/pack /usr/local/bin/railpack /usr/local/lib/node_modules
+COPY --from=tooling /usr/local/bin/node /usr/local/bin/node
+COPY --from=tooling /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --from=native_compilers /patched/ /app/node_modules/
+COPY --from=native_compilers /out/native-compilers.json /usr/local/lib/native-compilers.json
+COPY verify-floors.cjs patch-node-tooling.cjs security-floors.json /usr/local/lib/
+RUN node /usr/local/lib/verify-floors.cjs /app/node_modules /usr/local/lib/security-floors.json
+RUN node /usr/local/lib/patch-node-tooling.cjs && node /usr/local/lib/verify-floors.cjs /usr/local/lib/node_modules /usr/local/lib/security-floors.json
+RUN node --version && npm --version && docker --version && nixpacks --version

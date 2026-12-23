@@ -45,13 +45,14 @@ jobs:
           bash -n setup.sh
 
       - name: Shellcheck
+        # SC2034: settings here are read by the modules these files source. SC1091: paths known only at run time.
         run: |
-          shellcheck base/bootstrap.sh
-          shellcheck base/validate.sh
-          shellcheck lib/common.sh
-          shellcheck lib/tailscale.sh
-          shellcheck overlays/coolify/coolify-common.sh
-          shellcheck overlays/coolify/configure_coolify_binding.sh
+          shellcheck -e SC2034,SC1091 base/bootstrap.sh
+          shellcheck -e SC2034,SC1091 base/validate.sh
+          shellcheck -e SC2034,SC1091 lib/common.sh
+          shellcheck -e SC2034,SC1091 lib/tailscale.sh
+          shellcheck -e SC2034,SC1091 overlays/coolify/coolify-common.sh
+          shellcheck -e SC2034,SC1091 overlays/coolify/configure_coolify_binding.sh
 
   tests-pr-fast:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main')

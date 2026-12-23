@@ -285,6 +285,13 @@ if [[ -f "${docker_user_module}" ]]; then
       exit 1
       ;;
   esac
+  # The firewall follows this file, so the validator must judge it by the same
+  # mode: a mode changed after bootstrap would otherwise read as a fault.
+  if grep -q '^tunnel_mode=' /var/lib/server-hardening/state 2>/dev/null \
+    && ! grep -qx "tunnel_mode=${docker_user_tunnel_mode}" /var/lib/server-hardening/state; then
+    flock /var/lib/server-hardening/state.lock \
+      sed -i "s/^tunnel_mode=.*/tunnel_mode=${docker_user_tunnel_mode}/" /var/lib/server-hardening/state
+  fi
   if [[ -z "${docker_user_wan_iface}" ]]; then
     docker_user_wan_iface="$(ip route show default 2>/dev/null | awk 'NR == 1 { print $5; exit }')"
   fi

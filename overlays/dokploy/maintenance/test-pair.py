@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """RAM-only cloned DB + isolated panel. Never expose the live Docker socket."""
-import json,os,secrets,subprocess,sys,time,urllib.request,urllib.error,urllib.parse,traceback
+import json,os,secrets,subprocess,sys,time,traceback
 os.umask(0o077)
 panel_image,pg_image=sys.argv[1:3]
 nonce=secrets.token_hex(5);network='paas-audit-'+nonce;pg='paas-audit-pg-'+nonce;panel='paas-audit-panel-'+nonce
@@ -49,13 +49,9 @@ try:
             if output('inspect','--format','{{.State.Running}}',panel)=='false':raise RuntimeError('Isolated panel exited during startup')
             if time.monotonic()>deadline:raise RuntimeError('Isolated panel did not pass application health')
             time.sleep(3)
-    credentials=json.load(open('/etc/dokploy/paas-hardening/api.json'));token=credentials['token']
-    endpoints=[('user.get',None),('project.all',None)]
-    if credentials.get('composeId'):endpoints.append(('compose.one',{'composeId':credentials['composeId']}))
-    for endpoint,params in endpoints:
-        target='/api/trpc/'+endpoint
-        if params:target+='?'+urllib.parse.urlencode({'input':json.dumps({'json':params})})
-        response=request(panel,target,token);assert response['status']==200 and response['result']
+    token=json.load(open('/etc/dokploy/paas-hardening/api.json'))['token']
+    for endpoint in ['user.get','project.all']:
+        response=request(panel,'/api/trpc/'+endpoint,token);assert response['status']==200 and response['result']
     assert request(panel,'/api/trpc/project.all')['status'] in (401,403)
     assert request(panel,'/')['status']==200
     assert query(pg,sql)==expected

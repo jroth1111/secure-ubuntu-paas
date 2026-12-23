@@ -7,24 +7,26 @@ setup() {
   ADMIN_PUBKEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyData operator@test'
 }
 
-@test "Hermes maintenance: rootless compose policy preserves data and refuses unsafe overrides" {
-  run python3 "${PROJECT_ROOT}/tests/overlays/dokploy/unit/test_hermes_runtime_policy.py"
-  assert_success
-}
-
-@test "Hermes maintenance: updater refuses root init and verifies rollback without claiming rootless success" {
-  run python3 "${PROJECT_ROOT}/tests/overlays/dokploy/unit/test_hermes_updater.py"
-  assert_success
-}
-
-@test "Dokploy maintenance: Go security floors refuse prereleases downgrades and import-major jumps" {
-  run python3 "${PROJECT_ROOT}/tests/overlays/dokploy/unit/test_go_security_floors.py"
-  assert_success
-}
-
-@test "Dokploy maintenance: native compiler discovery preserves stable API versions" {
+@test "Dokploy maintenance: native compiler discovery preserves exact versions" {
   run python3 "${PROJECT_ROOT}/tests/overlays/dokploy/unit/test_native_compilers.py"
   assert_success
+}
+
+@test "Dokploy maintenance: failing jobs are reported once and never expose the alert address" {
+  run python3 "${PROJECT_ROOT}/tests/overlays/dokploy/unit/test_maintenance_alert.py"
+  assert_success
+}
+
+@test "Dokploy maintenance: every file the installer and image recipe name exists" {
+  local maintenance="${PROJECT_ROOT}/overlays/dokploy/maintenance" name
+  for name in $(sed -n 's/^for file in \(.*\); do$/\1/p' "${maintenance}/install.sh") \
+    $(grep -oE "'[a-z-]+\.py |source_dir\}/[a-z0-9-]+(\.[a-z]+)?" "${maintenance}/install.sh" | sed -E "s/^'//; s/.*\///" | sort -u); do
+    [ -f "${maintenance}/${name}" ] || { echo "missing ${name}"; return 1; }
+  done
+  for name in $(sed -n 's/^!//p' "${maintenance}/.dockerignore" | grep -v '\*'); do
+    [ -f "${maintenance}/${name}" ] || { echo "missing ${name}"; return 1; }
+    grep -Fq "${name}" "${maintenance}/paas-build.py" || { echo "not in the build recipe: ${name}"; return 1; }
+  done
 }
 
 @test "Dokploy maintenance: generated finalizer and updater have valid Bash syntax" {

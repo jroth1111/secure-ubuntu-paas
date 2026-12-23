@@ -41,7 +41,7 @@ RUN git clone --no-checkout --filter=blob:none --depth 1 https://github.com/bats
 
 # Stubs for auditd (kernel audit subsystem unavailable in containers)
 RUN printf '#!/bin/bash\nexit 0\n' > /usr/local/bin/augenrules && chmod +x /usr/local/bin/augenrules
-RUN cat > /usr/local/bin/auditctl << 'SCRIPT'
+RUN cat > /usr/local/bin/auditctl <<'SCRIPT'
 #!/bin/bash
 if [[ "$1" == "--load" ]]; then
   exit 0
@@ -88,7 +88,7 @@ RUN ln -sf /usr/local/bin/docker /usr/bin/docker && \
 
 # Sysctl wrapper: filter kernel.* errors (not namespace-aware in containers)
 RUN mv /usr/sbin/sysctl /usr/sbin/sysctl.real
-RUN cat > /usr/sbin/sysctl << 'SCRIPT'
+RUN cat > /usr/sbin/sysctl <<'SCRIPT'
 #!/bin/bash
 if [[ "$1" == "--system" ]]; then
   /usr/sbin/sysctl.real --system 2>&1 | grep -v "^sysctl: setting key .kernel\." || true

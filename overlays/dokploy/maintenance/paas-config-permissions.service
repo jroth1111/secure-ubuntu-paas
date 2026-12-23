@@ -7,4 +7,4 @@ UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/etc/dokploy/logs /etc/dokploy/compose /etc/dokploy/paas-hardening
+ReadWritePaths=/etc/dokploy/logs /etc/dokploy/compose /etc/dokploy/paas-hardening -/etc/dokploy/ssh

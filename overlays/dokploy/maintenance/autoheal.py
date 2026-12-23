@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Bounded recovery of the managed runtime; never deletes data or reboots."""
-import fcntl, json, os, pathlib, re, subprocess, tempfile, time
+import fcntl, json, os, pathlib, subprocess, tempfile, time
 
 os.umask(0o077)
 ROOT = pathlib.Path('/var/lib/server-hardening/recovery')
@@ -19,7 +19,7 @@ def main():
     subprocess.run(['python3', '/usr/local/sbin/paas-recovery-policy'], check=True, timeout=10)
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     locks = []
-    for name in ('paas-autoheal', 'dokploy-auto-update', 'hermes-auto-update', 'controlplane-backup'):
+    for name in ('paas-autoheal', 'dokploy-auto-update', 'controlplane-backup'):
         handle = open('/run/lock/' + name + '.lock', 'a')
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -66,24 +66,8 @@ def main():
         state['swarmState'] = swarm
         restarted = recover('docker', docker_ok, ['systemctl', 'restart', 'docker.service'])
         if docker_ok and not restarted:
-            config = pathlib.Path('/etc/dokploy/hermes-updater/config.json')
-            if config.exists():
-                import stat
-                metadata = config.lstat()
-                if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0 or stat.S_IMODE(metadata.st_mode) != 0o600:
-                    raise RuntimeError('Unsafe scoped Hermes config')
-                project = json.loads(config.read_text()).get('appName', '')
-                if not re.fullmatch(r'[A-Za-z0-9_-]+', project):
-                    raise RuntimeError('Invalid scoped Hermes project')
-                ids = output('docker', 'ps', '-aq', '--filter', 'label=com.docker.compose.project=' + project,
-                    '--filter', 'label=com.docker.compose.service=hermes').split()
-                if len(ids) == 1:
-                    status = output('docker', 'inspect', '--format',
-                        '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}', ids[0])
-                    # A stopped container may reflect an intentional operator stop.
-                    recover('hermes', status != 'running unhealthy', ['docker', 'restart', ids[0]])
             for unit in ('docker-user-hardening.service', 'dokploy-tailnet-input-hardening.service',
-                         'hermes-permissions.service', 'paas-config-permissions.service'):
+                         'paas-config-permissions.service'):
                 failed = subprocess.run(['systemctl', 'is-failed', '--quiet', unit]).returncode == 0
                 recover(unit, not failed, ['systemctl', 'restart', unit])
         state['actions'] = actions

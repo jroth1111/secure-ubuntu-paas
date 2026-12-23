@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scoped, source-rebuilt security images; fail closed on any acceptance error."""
+"""Scoped security images on the published bases; fail closed on any acceptance error."""
 import fcntl,hashlib,json,os,pathlib,re,secrets,shutil,stat,subprocess,sys,tempfile,time,urllib.request
 os.umask(0o077)
 component,base=sys.argv[1:3]
@@ -69,8 +69,9 @@ def bound_keepers(image_id):
         candidates.append((created,name,candidate_id))
     for _,name,candidate_id in sorted(candidates)[:-3]:
         if candidate_id not in protected:call('docker','rm','-f','-v',name)
-files=['Dockerfile.dokploy-source','Dockerfile.postgres','security-overrides.json','go-security-floors.json','patch-go-deps.py','patch-node-tooling.cjs','apply-overrides.cjs','verify-floors.cjs','rebuild-esbuild.py','test-pair.py','.dockerignore']
-recipe_files=['Dockerfile.postgres'] if component=='postgres' else ['Dockerfile.dokploy-source','security-overrides.json','go-security-floors.json','patch-go-deps.py','patch-node-tooling.cjs','apply-overrides.cjs','verify-floors.cjs','rebuild-esbuild.py','.dockerignore']
+dokploy_recipe=['Dockerfile.dokploy','security-floors.json','patch-node-tooling.cjs','verify-floors.cjs','rebuild-esbuild.py','.dockerignore']
+files=[*dokploy_recipe,'Dockerfile.postgres','test-pair.py']
+recipe_files=['Dockerfile.postgres'] if component=='postgres' else dokploy_recipe
 digest=hashlib.sha256()
 for name in files:
     path=template/name;s=path.lstat()
@@ -91,43 +92,24 @@ if shutil.disk_usage('/var/lib/docker').free<8*1024**3:raise RuntimeError('Insuf
 context=root/('context-'+component);context.mkdir(mode=0o700,exist_ok=True)
 for name in files:shutil.copyfile(template/name,context/name)
 arguments=['--build-arg','BASE_IMAGE='+base]
-source_commit=None;runtime_image=None
+version=None
 if component=='dokploy':
     version=output('docker','run','--rm','--network=none','--entrypoint','node',base,'-p','require("/app/package.json").version').removeprefix('v')
-    if not re.fullmatch(r'\d+\.\d+\.\d+',version):raise RuntimeError('Non-stable application source version')
-    version_file=context/'source-version'
-    if not version_file.exists() or version_file.read_text()!=version:
-        source=context/'source'
-        if source.exists():
-            # Preserve the old trusted source checkout; no recursive deletion.
-            os.rename(source,context/('source-retired-'+secrets.token_hex(4)))
-        call('git','clone','--depth','1','--branch','v'+version,'https://github.com/Dokploy/dokploy.git',str(source),timeout=180)
-        version_file.write_text(version)
-    source_commit=output('git','-C',str(context/'source'),'rev-parse','HEAD')
-    if not re.fullmatch(r'[a-f0-9]{40}',source_commit):raise RuntimeError('Invalid source identity')
+    if not re.fullmatch(r'\d+\.\d+\.\d+',version):raise RuntimeError('Non-stable application version')
     node_major=output('docker','run','--rm','--network=none','--entrypoint','node',base,'-p','process.versions.node.split(".")[0]')
     if not re.fullmatch(r'[2-9][0-9]',node_major):raise RuntimeError('Unsupported Node major')
     node_channel='node:'+node_major+'-bookworm';call('docker','pull','-q',node_channel)
     runtime_image=output('docker','image','inspect','--format','{{index .RepoDigests 0}}',node_channel)
-    arguments+=['--build-arg','NODE_IMAGE='+runtime_image,'--build-arg','SOURCE_COMMIT='+source_commit]
-    pack_version=output('docker','run','--rm','--network=none','--entrypoint','pack',base,'--version').split('+')[0]
-    railpack_version=output('docker','run','--rm','--network=none','--entrypoint','railpack',base,'--version').split()[-1]
-    if not all(re.fullmatch(r'\d+\.\d+\.\d+',v) for v in [pack_version,railpack_version]):raise RuntimeError('Non-stable build helper version')
-    call('docker','pull','-q','golang:bookworm')
-    go_image=output('docker','image','inspect','--format','{{index .RepoDigests 0}}','golang:bookworm')
-    with urllib.request.urlopen('https://registry.npmjs.org/pnpm',timeout=30) as response:pnpm=json.load(response)
-    versions=[v for v in pnpm['versions'] if re.fullmatch(r'10\.\d+\.\d+',v)]
-    if not versions:raise RuntimeError('No approved stable package-manager version')
-    pnpm_version=max(versions,key=lambda v:tuple(map(int,v.split('.'))))
     npm_major=output('docker','run','--rm','--network=none','--entrypoint','npm',runtime_image,'--version').split('.')[0]
     if not re.fullmatch(r'\d+',npm_major):raise RuntimeError('Invalid npm major')
     with urllib.request.urlopen('https://registry.npmjs.org/npm',timeout=30) as response:npm=json.load(response)
     npm_versions=[v for v in npm['versions'] if re.fullmatch(re.escape(npm_major)+r'\.\d+\.\d+',v)]
     if not npm_versions:raise RuntimeError('No approved stable npm version')
     npm_version=max(npm_versions,key=lambda v:tuple(map(int,v.split('.'))))
-    arguments+=['--build-arg','NPM_VERSION='+npm_version]
-    arguments+=['--build-arg','GO_IMAGE='+go_image,'--build-arg','PACK_VERSION='+pack_version,'--build-arg','RAILPACK_VERSION='+railpack_version,'--build-arg','PNPM_VERSION='+pnpm_version]
-    dockerfile='Dockerfile.dokploy-source'
+    call('docker','pull','-q','golang:bookworm')
+    go_image=output('docker','image','inspect','--format','{{index .RepoDigests 0}}','golang:bookworm')
+    arguments+=['--build-arg','NODE_IMAGE='+runtime_image,'--build-arg','NPM_VERSION='+npm_version,'--build-arg','GO_IMAGE='+go_image]
+    dockerfile='Dockerfile.dokploy'
 else:
     gosu_version=output('docker','run','--rm','--network=none','--entrypoint','gosu',base,'--version').split()[0]
     if not re.fullmatch(r'\d+\.\d+',gosu_version):raise RuntimeError('Invalid privilege helper source version')
@@ -146,8 +128,8 @@ if component=='postgres':
 else:
     panel=image;pg=output('docker','service','inspect','--format','{{.Spec.TaskTemplate.ContainerSpec.Image}}','dokploy-postgres')
 call('python3',str(template/'test-pair.py'),panel,pg,timeout=360)
-manifest=output('docker','run','--rm','--network=none','--entrypoint','sh',image,'-c','set -e; dpkg-query -W; if command -v node >/dev/null; then node --version; sha256sum /app/dist/server.mjs /usr/local/bin/pack /usr/local/bin/railpack /usr/local/lib/paas-source-lock.yaml /usr/local/lib/native-compilers.json /usr/local/lib/pack-security.json /usr/local/lib/railpack-security.json; npm --version; corepack pnpm --version; fi; if command -v gosu >/dev/null; then gosu --version; sha256sum /usr/local/bin/gosu; fi')
-fingerprint=hashlib.sha256((base+recipe+(source_commit or '')+manifest).encode()).hexdigest()
+manifest=output('docker','run','--rm','--network=none','--entrypoint','sh',image,'-c','set -e; dpkg-query -W; if command -v node >/dev/null; then node --version; sha256sum /app/dist-server/server.mjs /usr/local/lib/native-compilers.json; npm --version; fi; if command -v gosu >/dev/null; then gosu --version; sha256sum /usr/local/bin/gosu; fi')
+fingerprint=hashlib.sha256((base+recipe+manifest).encode()).hexdigest()
 if old.get('fingerprint')==fingerprint:
     try:
         if output('docker','image','inspect','--format','{{.Id}}',old['image'])==old['imageId']:
@@ -157,7 +139,7 @@ if old.get('fingerprint')==fingerprint:
             image=old['image'];image_id=old['imageId'];pin=old['pin']
     except subprocess.CalledProcessError:pass
 else:call('docker','image','rm',tag)
-result={'component':component,'base':base,'image':image,'imageId':image_id,'pin':pin,'day':day,'recipe':recipe,'sourceCommit':source_commit,'runtimeImage':runtime_image,'fingerprint':fingerprint,'isolatedTestsPassed':True,'testedAt':int(time.time())}
+result={'component':component,'base':base,'image':image,'imageId':image_id,'pin':pin,'day':day,'recipe':recipe,'version':version,'runtimeImage':runtime_image,'fingerprint':fingerprint,'isolatedTestsPassed':True,'testedAt':int(time.time())}
 if candidate_mode:result['candidateOnly']=True
 if candidate_mode:
     save(result);print(json.dumps(result));sys.exit(0)

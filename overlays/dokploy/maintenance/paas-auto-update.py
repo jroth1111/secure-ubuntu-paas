@@ -100,7 +100,6 @@ try:
     api_acceptance()
     call('systemctl','restart','docker-user-hardening.service')
     call('systemctl','start','dokploy-tailnet-input-hardening.service')
-    call('systemctl','start','hermes-permissions.service')
     call('systemctl','start','paas-config-permissions.service')
     now=int(time.time())
     fields={'last_check_epoch':now,'resolved_image':targets['dokploy'],'updated':str(bool(changed)).lower(),'traefik_resolved_image':proxy,'traefik_version':match[1],'postgres_resolved_image':targets['dokploy-postgres'],'backup_file':str(backup),'dokploy_official_base':bases['dokploy'],'postgres_official_base':bases['postgres']}

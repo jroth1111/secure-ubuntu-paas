@@ -372,6 +372,11 @@ dokploy_check() {
   # DOCKER-USER is a shared hook, so validate the first managed jump and the
   # dedicated chain's control flow rather than comment presence alone.
   local docker_user_rules docker_user_policy first_rule wan_drop_line unmatched_drop_line final_return_line management_drop_line first_bridge_return_line legacy_inline_rules="false" web_rule_present="false"
+  local web_rule_expected="true" web_rule_policy="drops non-80/443 WAN traffic"
+  if is_true "${TUNNEL_MODE:-false}"; then
+    web_rule_expected="false"
+    web_rule_policy="drops all WAN traffic (tunnel mode)"
+  fi
   local management_tailnet_source_line management_tailnet_drop_line management_tailnet_enrolled_line tailscale_accept_line established_return_line management_drop_rule
   docker_user_rules="$(iptables -t filter -S DOCKER-USER 2>/dev/null || true)"
   docker_user_policy="$(iptables -t filter -S SECURE-DOCKER-USER 2>/dev/null || true)"
@@ -401,11 +406,11 @@ dokploy_check() {
     && ${wan_drop_line:-0} -lt ${final_return_line:-0} \
     && ${unmatched_drop_line:-0} -lt ${final_return_line:-0} \
     && "${legacy_inline_rules}" == "false" \
-    && "${web_rule_present}" == "true" ]]; then
-    record "PASS" "dokploy: DOCKER-USER WAN drop" "dedicated policy drops non-80/443 WAN traffic before return"
+    && "${web_rule_present}" == "${web_rule_expected}" ]]; then
+    record "PASS" "dokploy: DOCKER-USER WAN drop" "dedicated policy ${web_rule_policy} before return"
   else
     record "FAIL" "dokploy: DOCKER-USER WAN drop" \
-      "DOCKER-USER must jump first to SECURE-DOCKER-USER with WAN drop before the unconditional return"
+      "DOCKER-USER must jump first to SECURE-DOCKER-USER with WAN drop before the unconditional return; WAN web rule expected=${web_rule_expected} present=${web_rule_present}"
   fi
   if [[ -n "${management_drop_line}" && -n "${established_return_line}" && -n "${first_bridge_return_line}" \
     && -n "${unmatched_drop_line}" && ${management_drop_line:-0} -lt ${first_bridge_return_line:-0} \

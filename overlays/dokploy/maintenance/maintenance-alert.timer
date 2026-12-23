@@ -1,0 +1,8 @@
+[Unit]
+Description=Hourly look at the results of scheduled maintenance
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=true
+[Install]
+WantedBy=timers.target

@@ -9,7 +9,6 @@ try:
     data=json.loads(path.read_text());prefix='dokploy/dokploy:latest@' if component=='dokploy' else 'postgres:16@'
     if data['image']!=image or data.get('isolatedTestsPassed') is not True or not re.fullmatch(re.escape(prefix)+r'sha256:[a-f0-9]{64}',data['base']):raise ValueError()
     if data['imageId']!='sha256:'+image.split(':sha-')[1]:raise ValueError()
-    if component=='dokploy' and not re.fullmatch(r'[a-f0-9]{40}',data['sourceCommit']):raise ValueError()
     actual=subprocess.check_output(['docker','image','inspect','--format','{{.Id}} {{index .Config.Labels "org.opencontainers.image.base.name"}}',image],text=True,stderr=subprocess.DEVNULL).strip()
     if actual!=data['imageId']+' '+data['base']:raise ValueError()
     print(data['base'])

@@ -100,6 +100,33 @@ IPT
   assert_json_fail_count "${json}" "0"
 }
 
+@test "dokploy_check: the WAN web rule must match the tunnel mode" {
+  docker() { [[ "$1 $2" == 'info --format' ]] && echo active; }
+  ufw() { :; }; ss() { :; }
+  iptables() {
+    if [[ "${4:-}" == DOCKER-USER ]]; then
+      echo '-A DOCKER-USER -m comment --comment secure-ubuntu-paas-docker-user-jump -j SECURE-DOCKER-USER'
+    elif [[ "${4:-}" == SECURE-DOCKER-USER ]]; then
+      [[ "${web_rule}" == present ]] && echo '-A SECURE-DOCKER-USER -i eth0 -m comment --comment coolify-hardening-wan-web -j ACCEPT'
+      echo '-A SECURE-DOCKER-USER -i eth0 -m comment --comment coolify-hardening-wan-drop -j DROP'
+      echo '-A SECURE-DOCKER-USER -m comment --comment coolify-hardening-unmatched-drop -j DROP'
+      echo '-A SECURE-DOCKER-USER -m comment --comment coolify-hardening-return -j RETURN'
+    fi
+  }
+  local mode web_rule expected
+  while read -r mode web_rule expected; do
+    reset_validate_runtime
+    TUNNEL_MODE="${mode}"
+    dokploy_check
+    assert_json_check_status "$(emit_validate_results_json)" "dokploy: DOCKER-USER WAN drop" "${expected}"
+  done <<'CASES'
+false present PASS
+false absent FAIL
+true absent PASS
+true present FAIL
+CASES
+}
+
 @test "dokploy_check: fails broad tailnet Swarm exposure on one node and passes when closed" {
   command() {
     if [[ "$1" == "-v" && "$2" == "docker" ]]; then

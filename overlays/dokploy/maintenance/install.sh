@@ -27,7 +27,7 @@ d=json.loads(p.read_text())
 if d.get('url')!='http://127.0.0.1:3000' or not isinstance(d.get('token'),str) or not d['token']:raise SystemExit('Invalid loopback credential config')
 PY
 source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-for prerequisite in docker age git python3 systemctl; do
+for prerequisite in docker age python3 systemctl; do
   command -v "$prerequisite" >/dev/null || { echo "Missing prerequisite: $prerequisite" >&2; exit 1; }
 done
 [[ -f /var/lib/server-hardening/backup-recipient && ! -L /var/lib/server-hardening/backup-recipient \
@@ -36,12 +36,13 @@ done
 install -d -m 0700 /usr/local/lib/paas-hardening /var/lib/server-hardening/paas-images \
   /var/lib/server-hardening/controlplane-backups /etc/dokploy/paas-hardening \
   /var/lib/server-hardening/paas-images/docker-config
-for file in Dockerfile.dokploy-source Dockerfile.postgres security-overrides.json go-security-floors.json patch-go-deps.py patch-node-tooling.cjs apply-overrides.cjs verify-floors.cjs rebuild-esbuild.py test-pair.py .dockerignore; do
+for file in Dockerfile.dokploy Dockerfile.postgres security-floors.json patch-node-tooling.cjs verify-floors.cjs rebuild-esbuild.py test-pair.py .dockerignore; do
   install -m 0600 "${source_dir}/${file}" "/usr/local/lib/paas-hardening/${file}"
 done
 for pair in 'paas-build.py paas-build-image' 'paas-auto-update.py paas-auto-update' \
   'provenance.py paas-image-provenance' 'controlplane-backup.py controlplane-backup' 'protect-config.py paas-protect-config' \
-  'vulnerability-scan.py paas-vulnerability-scan' 'recovery-policy.py paas-recovery-policy'; do
+  'vulnerability-scan.py paas-vulnerability-scan' 'recovery-policy.py paas-recovery-policy' \
+  'maintenance-alert.py paas-maintenance-alert'; do
   read -r from to <<< "$pair"
   install -m 0700 "${source_dir}/${from}" "/usr/local/sbin/${to}"
   python3 -m py_compile "/usr/local/sbin/${to}"
@@ -74,6 +75,14 @@ if command -v trivy >/dev/null; then
   systemctl enable --now vulnerability-scan.timer
 else
   echo 'CVE discovery timer not enabled: install a checksum-verified Trivy binary first.' >&2
+fi
+if [[ -e /etc/dokploy/paas-hardening/alert.json || -L /etc/dokploy/paas-hardening/alert.json ]]; then
+  install -m 0644 "${source_dir}/maintenance-alert.service" "${source_dir}/maintenance-alert.timer" /etc/systemd/system/
+  systemd-analyze verify /etc/systemd/system/maintenance-alert.service /etc/systemd/system/maintenance-alert.timer
+  systemctl daemon-reload
+  systemctl enable --now maintenance-alert.timer
+else
+  echo 'Maintenance alerts not enabled: create /etc/dokploy/paas-hardening/alert.json first (see README).' >&2
 fi
 if [[ -e /etc/dokploy/recovery-policy.json || -L /etc/dokploy/recovery-policy.json ]]; then
   python3 /usr/local/sbin/paas-recovery-policy

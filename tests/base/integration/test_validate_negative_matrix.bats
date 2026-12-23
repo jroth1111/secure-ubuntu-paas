@@ -7,7 +7,7 @@ TEST_PUBKEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyDataForValidateNegative
 TEST_USER="validatenegative"
 TEST_PORT="2299"
 TEST_WAN="eth0"
-SSH_DROPIN="/etc/ssh/sshd_config.d/00-coolify-hardening.conf"
+SSH_DROPIN="/etc/ssh/sshd_config.d/00-base-hardening.conf"
 JOURNALD_DROPIN="/etc/systemd/journald.conf.d/90-coolify-persistent.conf"
 APT_LOCAL_FILE="/etc/apt/apt.conf.d/52unattended-upgrades-local"
 STATE_FILE="/var/lib/server-hardening/state"
@@ -346,8 +346,7 @@ EOF
   local stubdir
   state_backup="$(mktemp)"
   state_mutated="$(mktemp)"
-  stubdir="/workspace/.tmp-swap-stub-$$-$RANDOM"
-  mkdir -p "${stubdir}"
+  stubdir="$(mktemp -d)"
   cp "${STATE_FILE}" "${state_backup}"
   set_state_value "swap_size" "2G" "${state_backup}" "${state_mutated}"
   cp "${state_mutated}" "${STATE_FILE}"
@@ -412,7 +411,7 @@ if [[ "${1:-}" == "show" && "${2:-}" == "--property=NTPSynchronized" ]]; then
   echo "no"
   exit 0
 fi
-exit 0
+exec /usr/bin/timedatectl "$@"
 EOF
   chmod +x "${stubdir}/timedatectl"
 

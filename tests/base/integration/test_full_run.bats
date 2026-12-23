@@ -10,8 +10,8 @@ TEST_USER="testadmin"
 TEST_PORT="2222"
 TEST_WAN="eth0"
 
-SSH_DROPIN="/etc/ssh/sshd_config.d/00-coolify-hardening.conf"
-SYSCTL_DROPIN="/etc/sysctl.d/99-coolify-hardening.conf"
+SSH_DROPIN="/etc/ssh/sshd_config.d/00-base-hardening.conf"
+SYSCTL_DROPIN="/etc/sysctl.d/99-zzz-hardening.conf"
 FAIL2BAN_JAIL="/etc/fail2ban/jail.d/coolify-hardening.local"
 JOURNALD_DROPIN="/etc/systemd/journald.conf.d/90-coolify-persistent.conf"
 STATE_FILE="/var/lib/server-hardening/state"
@@ -368,11 +368,11 @@ ip6tables_usable() {
 @test "upgrades: local policy has reboot and cleanup settings" {
   run cat "${APT_LOCAL_FILE}"
   assert_success
-  assert_output --partial 'origin=Ubuntu,codename=${distro_codename}-security,label=Ubuntu'
+  assert_output --partial 'origin=Ubuntu,archive=${distro_codename}-security,label=Ubuntu'
   assert_output --partial 'Unattended-Upgrade::Automatic-Reboot "false";'
   assert_output --partial 'Unattended-Upgrade::Automatic-Reboot-Time "03:30";'
   assert_output --partial 'Unattended-Upgrade::Remove-Unused-Dependencies "true";'
-  refute_output --partial 'origin=Ubuntu,codename=${distro_codename}-updates,label=Ubuntu'
+  refute_output --partial 'origin=Ubuntu,archive=${distro_codename}-updates,label=Ubuntu'
   refute_output --partial 'origin=Docker,label=Docker CE,archive=${distro_codename},component=stable'
 }
 
@@ -449,18 +449,22 @@ ip6tables_usable() {
   assert_output --partial "sudoers-change"
 }
 
-@test "docker-user: service is enabled" {
+@test "docker-user: service is enabled once Docker is installed" {
+  # Without docker.service the script leaves the unit installed but disabled.
+  local expected="disabled"
+  if systemctl cat docker.service >/dev/null 2>&1; then
+    expected="enabled"
+  fi
   run systemctl is-enabled docker-user-hardening.service
-  assert_success
-  assert_output "enabled"
+  assert_output "${expected}"
 }
 
 # ── BBR / SYN Backlog ────────────────────────────────────────────────────
 
-@test "sysctl: tcp_max_syn_backlog is 2048" {
+@test "sysctl: tcp_max_syn_backlog is 4096" {
   local val
   val="$(sysctl -n net.ipv4.tcp_max_syn_backlog 2>/dev/null)"
-  [ "${val}" = "2048" ]
+  [ "${val}" = "4096" ]
 }
 
 @test "sysctl: tcp_synack_retries is 2" {
@@ -491,7 +495,7 @@ ip6tables_usable() {
 @test "sysctl: drop-in contains SYN backlog parameters" {
   run cat "${SYSCTL_DROPIN}"
   assert_success
-  assert_output --partial "net.ipv4.tcp_max_syn_backlog = 2048"
+  assert_output --partial "net.ipv4.tcp_max_syn_backlog = 4096"
   assert_output --partial "net.ipv4.tcp_synack_retries = 2"
 }
 
@@ -603,15 +607,9 @@ ip6tables_usable() {
   backup="$(mktemp)"
   cp -a "${daemon_json}" "${backup}"
 
-  cleanup_daemon_json() {
-    cp -a "${backup}" "${daemon_json}"
-    rm -f "${backup}"
-  }
-  trap cleanup_daemon_json RETURN
-
   # Inject a custom marker
   local marker="__test_preserve_marker__"
-  sed -i 's/}$/,"test-marker": "'"${marker}"'"}/' "${daemon_json}"
+  jq --arg marker "${marker}" '. + {"test-marker": $marker}' "${backup}" > "${daemon_json}"
 
   # Re-run the script
   run bash "${SCRIPT}" \
@@ -620,10 +618,15 @@ ip6tables_usable() {
     --ssh-port "${TEST_PORT}" \
     --wan-iface "${TEST_WAN}" \
     --force
-  assert_success
+  local rerun_status="${status}"
+  local rerun_output="${output}"
+  local after
+  after="$(cat "${daemon_json}")"
+  cp -a "${backup}" "${daemon_json}"
+  rm -f "${backup}"
 
-  run cat "${daemon_json}"
-  assert_output --partial "${marker}"
+  [ "${rerun_status}" -eq 0 ] || { printf '%s\n' "${rerun_output}" | tail -40; false; }
+  [ "$(jq -r '."test-marker"' <<< "${after}")" = "${marker}" ]
 }
 
 # ── DOCKER-USER IPv6 ─────────────────────────────────────────────────────────

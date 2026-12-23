@@ -189,7 +189,7 @@ while IFS=$'\t' read -r scenario_id scenario_title scenario_filter; do
   wait_for_docker
   docker_retry run -d --name "${name}" \
     "${TIER2_CONTAINER_SECURITY_ARGS[@]}" \
-    --tmpfs /tmp --tmpfs /run \
+    --tmpfs /tmp:exec --tmpfs /run \
     -v "${REPO_ROOT}:${WORKSPACE}:ro" "${IMAGE}" >/dev/null
   sleep 3
   if [[ "$(docker inspect --format '{{.State.Running}}' "${name}")" != true ]]; then

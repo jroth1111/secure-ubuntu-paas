@@ -131,7 +131,7 @@ STATE
 @test "infer_update_profile: detects balanced profile when updates origin present" {
   local apt_local
   apt_local="$(mktemp)"
-  printf '"origin=Ubuntu,codename=${distro_codename}-updates,label=Ubuntu";\n' > "${apt_local}"
+  printf '"origin=Ubuntu,archive=${distro_codename}-updates,label=Ubuntu";\n' > "${apt_local}"
 
   run infer_update_profile "${apt_local}"
   assert_success
@@ -3374,7 +3374,7 @@ EOF
   fi
 
   cat > "${apt_local}" <<'EOF'
-"origin=Ubuntu,codename=${distro_codename}-security,label=Ubuntu";
+"origin=Ubuntu,archive=${distro_codename}-security,label=Ubuntu";
 Unattended-Upgrade::Automatic-Reboot "false";
 EOF
 

@@ -208,7 +208,7 @@ EOF
 @test "infer_update_profile: returns balanced when updates origin is present" {
   local apt_local
   apt_local="$(mktemp)"
-  printf '"origin=Ubuntu,codename=${distro_codename}-updates,label=Ubuntu";\n' > "${apt_local}"
+  printf '"origin=Ubuntu,archive=${distro_codename}-updates,label=Ubuntu";\n' > "${apt_local}"
 
   run infer_update_profile "${apt_local}"
   assert_success
@@ -220,7 +220,7 @@ EOF
 @test "infer_update_profile: returns security-only when only security origin is present" {
   local apt_local
   apt_local="$(mktemp)"
-  printf '"origin=Ubuntu,codename=${distro_codename}-security,label=Ubuntu";\n' > "${apt_local}"
+  printf '"origin=Ubuntu,archive=${distro_codename}-security,label=Ubuntu";\n' > "${apt_local}"
 
   run infer_update_profile "${apt_local}"
   assert_success

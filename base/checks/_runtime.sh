@@ -209,7 +209,7 @@ tailscale_runssh_pref_value() {
 
 infer_update_profile() {
   local apt_local="$1"
-  local updates_origin='origin=Ubuntu,codename=${distro_codename}-updates,label=Ubuntu'
+  local updates_origin='origin=Ubuntu,archive=${distro_codename}-updates,label=Ubuntu'
   local docker_origin_archive='origin=Docker,label=Docker CE,archive=${distro_codename},component=stable'
   local docker_origin_suite='origin=Docker,label=Docker CE,suite=${distro_codename},component=stable'
 

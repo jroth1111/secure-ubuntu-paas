@@ -1,7 +1,7 @@
 unattended_upgrades_check() {
   local apt_local="/etc/apt/apt.conf.d/52unattended-upgrades-local"
-  local security_origin='origin=Ubuntu,codename=${distro_codename}-security,label=Ubuntu'
-  local updates_origin='origin=Ubuntu,codename=${distro_codename}-updates,label=Ubuntu'
+  local security_origin='origin=Ubuntu,archive=${distro_codename}-security,label=Ubuntu'
+  local updates_origin='origin=Ubuntu,archive=${distro_codename}-updates,label=Ubuntu'
   local docker_origin_archive='origin=Docker,label=Docker CE,archive=${distro_codename},component=stable'
   local docker_origin_suite='origin=Docker,label=Docker CE,suite=${distro_codename},component=stable'
   local profile="${UPDATE_PROFILE:-}"

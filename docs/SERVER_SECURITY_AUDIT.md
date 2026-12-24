@@ -62,6 +62,20 @@ some service templates need them. Give every container you write yourself:
 Publish ports on `127.0.0.1` only, and avoid `network_mode: host`, `privileged`
 and the Docker socket. Drop `read_only` only when the image cannot run with it.
 
+A container that runs once as root to prepare a volume needs far less than the
+default. Give it only what that step uses:
+
+```yaml
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    network_mode: none
+    security_opt: ["no-new-privileges:true"]
+```
+
+Measure before setting `pids_limit`: read `pids.peak` in the container's cgroup
+after a full run of its heaviest work, not at idle, and allow several times that.
+Threads count, so a limit set from an idle reading fails only under load.
+
 ## 5. Leftovers
 
 - `systemctl --failed` and `systemctl list-timers --all`: a unit that has failed
@@ -72,12 +86,45 @@ and the Docker socket. Drop `read_only` only when the image cannot run with it.
 - `/var/lib/server-hardening/controlplane-backups`: archives should stay about
   the size of the configuration. Sudden growth means that source code or data is
   being kept under `/etc/dokploy`; the snapshot stops at 128 MB, and updates stop
-  with it. Old archives are not deleted automatically.
+  with it. Old archives are not deleted automatically. They are also stored only
+  on this server, so losing the server loses them: copy the encrypted archives
+  elsewhere, keep the decryption key off the server, and test one restore.
 - `dpkg -l 'linux-image-*'`: keep the running kernel, the newest one and one
   fallback. Each older kernel adds thousands of findings to the vulnerability
   scan although it never runs.
 
-## 6. Findings of the 2026-12-24 audit
+## 6. Vulnerability scan findings
+
+The scan lists what is installed, not what an attacker can reach. For each
+serious finding with a fix, answer three questions before planning work:
+
+1. Does a running container or service load that copy? Old images, unused
+   kernels and build tools account for most findings; remove those instead.
+2. Is the flawed feature in use? A token forgery flaw that needs a shared-secret
+   algorithm does not apply to a service that accepts only public-key signatures.
+3. Who can send it input: the internet, the tailnet or only this server?
+
+Update at once when all three answers are bad. Otherwise take the fix with the
+next normal update of that component, and write down why it could wait.
+
+## 7. Before the next restart
+
+Automatic updates restart the server at night, so check while someone is awake
+that it will come back:
+
+- The newest kernel is complete: `/boot/vmlinuz-*`, `/boot/initrd.img-*` and
+  `/lib/modules/*` all exist for it, and it is the first entry in
+  `/boot/grub/grub.cfg`. Check this again after removing old kernels.
+- An older kernel is still installed as a fallback.
+- `systemctl is-enabled docker tailscaled ssh.socket ufw fail2ban auditd` all
+  answer `enabled`. Without `tailscaled` there is no way in except the
+  provider's console.
+- Every extra IP address in `ip -br addr` comes from `/etc/netplan` or from an
+  enabled unit. One added by hand with `ip addr add` disappears.
+- After the restart, run the validator and compare `docker ps` with the list from
+  before.
+
+## 8. Findings of the 2026-12-24 audit
 
 | Finding | Permanent fix |
 | --- | --- |

@@ -21,6 +21,7 @@ EOF
     cf_verify_tunnel_token() { :; }
     resolve_app_domain() { :; }
     ssh_probe=0
+    tailscale() { printf "%s\n" "{\"BackendState\":\"Running\"}"; }
     ssh_root() { ssh_probe=1; return 0; }
     known_host_entry_present() { return 0; }
 
@@ -31,6 +32,29 @@ EOF
     [[ "${ssh_probe}" -eq 1 ]]
   '
   assert_success
+}
+
+@test "deploy: preflight stops before root SSH when this machine is not on Tailscale" {
+  marker="$(mktemp)"
+  rm -f "${marker}"
+
+  run bash -c '
+    source "'"${DEPLOY_SCRIPT}"'"
+    command() { [[ "$1" == "-v" ]] && return 0; builtin command "$@"; }
+    tailscale() { printf "%s\n" "{\"BackendState\":\"NeedsLogin\"}"; }
+    ssh-keygen() { return 0; }
+    known_host_entry_present() { return 0; }
+    ssh_root() { touch "'"${marker}"'"; return 0; }
+
+    PAAS="dokploy"
+    SKIP_HARDEN="false"
+    SERVER_IP="203.0.113.10"
+    PUBKEY_FILE="/tmp/fake.pub"
+    preflight
+  '
+  assert_failure
+  assert_output --partial "Tailscale state is 'NeedsLogin'"
+  [ ! -e "${marker}" ]
 }
 
 @test "deploy: phase1 upload+harden marker exists" {

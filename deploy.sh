@@ -955,6 +955,27 @@ reconcile_docker_daemon_remote() {
 
 # ── Pre-flight ──────────────────────────────────────────────────────────────
 
+# Phase 1 closes public SSH, so the server is then reachable only over
+# Tailscale.  Prove this machine is on the tailnet before that happens.
+verify_operator_tailscale_readiness() {
+  if is_true "${SKIP_HARDEN}" || is_true "${PREFLIGHT_ONLY}"; then
+    log "Skipping operator Tailscale readiness check (--ts-ip/--preflight-only mode)."
+    return 0
+  fi
+
+  local requirement="Phase 1 closes public SSH, so this machine must be connected to Tailscale first"
+  command -v tailscale >/dev/null 2>&1 \
+    || die "${requirement}. The 'tailscale' command was not found; install Tailscale and its CLI, then retry."
+
+  local status_json backend_state
+  status_json="$(tailscale status --json 2>/dev/null)" \
+    || die "${requirement}. 'tailscale status' failed; start Tailscale, then retry."
+  backend_state="$(jq -r '.BackendState // empty' <<< "${status_json}" 2>/dev/null || true)"
+  [[ "${backend_state}" == "Running" ]] \
+    || die "${requirement}. Tailscale state is '${backend_state:-unknown}', expected 'Running'."
+  pass "This machine is connected to Tailscale"
+}
+
 preflight() {
   step "0/5" "Pre-flight checks"
 
@@ -967,6 +988,8 @@ preflight() {
     command -v "${cmd}" >/dev/null 2>&1 || die "Required command not found: ${cmd}. Install it first."
   done
   pass "Local tools present: ${required_cmds[*]}"
+
+  verify_operator_tailscale_readiness
 
   # Validate pubkey
   ssh-keygen -l -f "${PUBKEY_FILE}" >/dev/null 2>&1 || die "Invalid SSH public key file: ${PUBKEY_FILE}"

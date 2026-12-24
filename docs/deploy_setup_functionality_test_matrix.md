@@ -4,7 +4,7 @@ This matrix maps `deploy.sh` and `setup.sh` workflow steps to explicit automated
 
 | Contract ID | Workflow step | Coverage tests | Sufficiency |
 | --- | --- | --- | --- |
-| `DEP-01` | Deploy preflight executes prerequisite checks and root SSH probe path | `tests/unit/test_deploy_workflow_contract.bats`: `deploy: preflight phase marker exists` | Sufficient |
+| `DEP-01` | Deploy preflight executes prerequisite checks and root SSH probe path | `tests/unit/test_deploy_workflow_contract.bats`: `deploy: preflight phase marker exists`, `deploy: preflight stops before root SSH when this machine is not on Tailscale` | Sufficient |
 | `DEP-02` | Deploy phase 1 performs hardening flow and captures Tailscale sentinel IP | `tests/unit/test_deploy_workflow_contract.bats`: `deploy: phase1 upload+harden marker exists` | Sufficient |
 | `DEP-03` | Deploy phase 1 invokes bootstrap with required hardening flags | `tests/unit/test_deploy_workflow_contract.bats`: `deploy: hardening invocation uses env-file and tailscale install` | Sufficient |
 | `DEP-04` | Deploy Gate A retries and succeeds on the PaaS-specific Tailscale principal (root for Dokploy, admin for other overlays) | `tests/orchestrator/unit/test_deploy_workflow_contract.bats`: `deploy: gate A checks PaaS-specific SSH on tailscale`; `tests/orchestrator/unit/test_deploy_workflow_contract.bats`: `deploy: Dokploy gate A and B use root over Tailscale` | Sufficient |

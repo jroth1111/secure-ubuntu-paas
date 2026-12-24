@@ -1080,6 +1080,14 @@ entries:
   checks:
   - 'tests/orchestrator/unit/test_deploy_workflow_contract.bats::deploy: preflight phase marker
     exists'
+  - 'tests/orchestrator/unit/test_deploy_workflow_contract.bats::deploy: preflight stops before root SSH when this machine is not on Tailscale'
+- id: LS-DEP-054
+  script_path: deploy.sh
+  function: verify_operator_tailscale_readiness
+  criticality: security
+  behavior_test: 'tests/orchestrator/unit/test_deploy_setup_additional_behavior.bats::verify_operator_tailscale_readiness: requires a connected client on fresh runs only'
+  checks:
+  - 'tests/orchestrator/unit/test_deploy_setup_additional_behavior.bats::verify_operator_tailscale_readiness: requires a connected client on fresh runs only'
 - id: LS-DEP-013
   script_path: deploy.sh
   function: reconcile_docker_daemon_remote

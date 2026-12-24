@@ -1334,6 +1334,31 @@ EOF
   assert_output --partial "phase5"
 }
 
+@test "verify_operator_tailscale_readiness: requires a connected client on fresh runs only" {
+  run bash -c '
+    source "'"${DEPLOY_SCRIPT}"'"
+    command() { [[ "$1 $2" == "-v tailscale" ]] && return "${missing:-0}"; builtin command "$@"; }
+    tailscale() { [[ "$1 $2" == "status --json" ]] || return 1; printf "%s\n" "${status}"; return "${rc:-0}"; }
+    check() { ( verify_operator_tailscale_readiness ) 2>&1; }
+
+    status="{\"BackendState\":\"Running\"}"
+    check | grep -q "connected to Tailscale" || exit 11
+    out="$(status="{\"BackendState\":\"Stopped\"}"; check)" && exit 12
+    [[ "${out}" == *"Stopped"* ]] || exit 13
+    out="$(status="not json"; check)" && exit 14
+    [[ "${out}" == *"unknown"* ]] || exit 15
+    out="$(rc=1; check)" && exit 16
+    [[ "${out}" == *"start Tailscale"* ]] || exit 17
+    out="$(missing=1; check)" && exit 18
+    [[ "${out}" == *"install Tailscale"* ]] || exit 19
+
+    status="{\"BackendState\":\"Stopped\"}"
+    ( SKIP_HARDEN="true"; verify_operator_tailscale_readiness ) >/dev/null || exit 20
+    ( PREFLIGHT_ONLY="true"; verify_operator_tailscale_readiness ) >/dev/null || exit 21
+  '
+  assert_success
+}
+
 @test "pause_for_operator (setup): displays prompt and accepts enter" {
   run bash -c '
     source "'"${SETUP_SCRIPT}"'"

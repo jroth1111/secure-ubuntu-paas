@@ -145,7 +145,7 @@ cat ~/.ssh/id_ed25519.pub
 ### 0.2 Create Tailscale Account
 
 1. Sign up at [tailscale.com](https://tailscale.com)
-2. Install Tailscale on your local machine
+2. Install Tailscale and its command-line tool on your local machine and connect it; `deploy.sh` refuses to start hardening until `tailscale status` reports it is running, because phase 1 closes public SSH
 3. Create a protected Tailscale auth-key file; installs re-enroll existing clients and do not trust interactive or inherited enrollment
 
 ---

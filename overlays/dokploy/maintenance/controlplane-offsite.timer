@@ -1,0 +1,8 @@
+[Unit]
+Description=Daily off-server copy of the control-plane archives
+[Timer]
+OnCalendar=*-*-* 04:15:00
+RandomizedDelaySec=10min
+Persistent=true
+[Install]
+WantedBy=timers.target

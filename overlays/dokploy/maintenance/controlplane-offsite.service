@@ -1,0 +1,18 @@
+[Unit]
+Description=Copy the encrypted control-plane archives off this server
+After=network-online.target controlplane-backup.service
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/controlplane-offsite
+TimeoutStartSec=2h
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+MemoryMax=128M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/server-hardening/controlplane-backups

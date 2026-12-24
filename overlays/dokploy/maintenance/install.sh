@@ -40,7 +40,8 @@ for file in Dockerfile.dokploy Dockerfile.postgres security-floors.json patch-no
   install -m 0600 "${source_dir}/${file}" "/usr/local/lib/paas-hardening/${file}"
 done
 for pair in 'paas-build.py paas-build-image' 'paas-auto-update.py paas-auto-update' \
-  'provenance.py paas-image-provenance' 'controlplane-backup.py controlplane-backup' 'protect-config.py paas-protect-config' \
+  'provenance.py paas-image-provenance' 'controlplane-backup.py controlplane-backup' \
+  'controlplane-offsite.py controlplane-offsite' 'protect-config.py paas-protect-config' \
   'vulnerability-scan.py paas-vulnerability-scan' 'recovery-policy.py paas-recovery-policy' \
   'maintenance-alert.py paas-maintenance-alert'; do
   read -r from to <<< "$pair"
@@ -75,6 +76,14 @@ if command -v trivy >/dev/null; then
   systemctl enable --now vulnerability-scan.timer
 else
   echo 'CVE discovery timer not enabled: install a checksum-verified Trivy binary first.' >&2
+fi
+if [[ -e /etc/dokploy/paas-hardening/offsite.json || -L /etc/dokploy/paas-hardening/offsite.json ]]; then
+  install -m 0644 "${source_dir}/controlplane-offsite.service" "${source_dir}/controlplane-offsite.timer" /etc/systemd/system/
+  systemd-analyze verify /etc/systemd/system/controlplane-offsite.service /etc/systemd/system/controlplane-offsite.timer
+  systemctl daemon-reload
+  systemctl enable --now controlplane-offsite.timer
+else
+  echo 'Off-server backup copies not enabled: create /etc/dokploy/paas-hardening/offsite.json first (see README).' >&2
 fi
 if [[ -e /etc/dokploy/paas-hardening/alert.json || -L /etc/dokploy/paas-hardening/alert.json ]]; then
   install -m 0644 "${source_dir}/maintenance-alert.service" "${source_dir}/maintenance-alert.timer" /etc/systemd/system/

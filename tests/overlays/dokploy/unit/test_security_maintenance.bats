@@ -22,6 +22,11 @@ setup() {
   assert_success
 }
 
+@test "Dokploy maintenance: archives are copied off the server before old ones are deleted" {
+  run python3 "${PROJECT_ROOT}/tests/overlays/dokploy/unit/test_controlplane_offsite.py"
+  assert_success
+}
+
 @test "Dokploy maintenance: superseded image builds are removed together with their pins" {
   run python3 "${PROJECT_ROOT}/tests/overlays/dokploy/unit/test_image_retention.py"
   assert_success

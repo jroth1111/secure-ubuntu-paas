@@ -69,8 +69,26 @@ checkout are left out when its Git remote holds that commit; `manifest.json`
 lists each checkout and commit, so clone those again after a restore. Local
 changes and untracked files such as `.env` are always kept. Plaintext is confined to RAM/pipes; only
 `age` ciphertext is written. The operator's off-server SSH private key decrypts
-the archives. Automatic off-server replication needs an explicitly configured
-destination. Restore drills and secret presence checks must be performed.
+the archives: without it no copy can be opened, so keep that key in a second safe
+place. Restore drills and secret presence checks must be performed.
+
+`controlplane-offsite.timer` copies every archive off the server each morning and
+then deletes local archives older than 30 days. An archive is deleted only when the
+store has just confirmed its size and SHA-256, and the newest one always stays.
+Without a configured store nothing is copied or deleted. The installer enables the
+timer only when `/etc/dokploy/paas-hardening/offsite.json` (root-owned, mode 0600)
+names the destination:
+
+```json
+{"url":"https://<your store>/<path>"}
+```
+
+The store answers `GET <url>/<archive name>` with `{"size", "sha256"}` of the copy
+it holds or 404, and stores the body of `PUT <url>/<archive name>` if it matches the
+`X-Content-SHA256` header, with the same answer. Give the server an address that can
+add archives but not read, replace or delete them, so that someone who takes over
+the server cannot destroy the copies. A small Worker in front of a private object
+storage bucket is enough.
 
 The updater cannot promise zero downtime on one VPS. Docker runtime maintenance
 and required host reboot automation use the explicitly approved policy above.
@@ -107,7 +125,8 @@ those floors through tests. The timer has bounded CPU/memory and does not
 restart services.
 
 `maintenance-alert.timer` looks every hour at the last success of the updater,
-the control-plane backup, the vulnerability scan and the server check. When one
+the control-plane backup and its off-server copy, the vulnerability scan and the
+server check. When one
 has not succeeded for 30 hours it posts `{"subject", "text"}` as JSON to an
 HTTPS webhook, repeats that weekly, and says when everything works again. The
 installer enables it only when `/etc/dokploy/paas-hardening/alert.json`

@@ -4,12 +4,14 @@ import datetime, json, os, pathlib, re, stat, subprocess, tempfile, time, urllib
 
 STATE = pathlib.Path('/var/lib/server-hardening')
 CONFIG = pathlib.Path('/etc/dokploy/paas-hardening/alert.json')
+OFFSITE = pathlib.Path('/etc/dokploy/paas-hardening/offsite.json')
 MEMORY = STATE / 'maintenance-alert/state.json'
 LIMIT = 30 * 3600  # the daily jobs start up to 30 minutes late, so one missed day is reported the same morning
 REPEAT = 7 * 86400
 JOBS = {
     'update': ('Dokploy and database update', 'dokploy-auto-update'),
     'backup': ('Dokploy configuration backup', 'controlplane-backup'),
+    'offsite': ('off-server copy of the Dokploy configuration backups', 'controlplane-offsite'),
     'scan': ('vulnerability scan', 'vulnerability-scan'),
     'validate': ('server security check', 'hardening-validate'),
 }
@@ -36,6 +38,12 @@ def last_backup():
     return max((path.stat().st_mtime for path in (STATE / 'controlplane-backups').glob('*.age')), default=None)
 
 
+def last_offsite():
+    if not OFFSITE.exists():
+        return float('inf')  # no store is configured, so there is nothing to miss
+    return json.loads((STATE / 'controlplane-backups/offsite.json').read_text())['checkedAt']
+
+
 def last_scan():
     summary = json.loads((STATE / 'vulnerability-scans/summary.json').read_text())
     return datetime.datetime.fromisoformat(summary['checkedAt']).timestamp()
@@ -53,7 +61,8 @@ def last_validate():
 def successes(memory, now):
     """The newest known success of each job; a job never seen to succeed counts from the first look."""
     found = {}
-    for job, read in (('update', last_update), ('backup', last_backup), ('scan', last_scan), ('validate', last_validate)):
+    for job, read in (('update', last_update), ('backup', last_backup), ('offsite', last_offsite),
+                      ('scan', last_scan), ('validate', last_validate)):
         try:
             seen = read()
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):

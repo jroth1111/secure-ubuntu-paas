@@ -21,6 +21,8 @@ class AlertTests(unittest.TestCase):
         spec.loader.exec_module(self.alert)
         self.alert.STATE = self.root
         self.alert.MEMORY = self.root / 'maintenance-alert/state.json'
+        self.alert.OFFSITE = self.root / 'offsite-config.json'
+        self.alert.OFFSITE.write_text('{}')
         self.alert.webhook = lambda: 'https://alerts.invalid/key/alert'
         self.sent = []
         self.alert.send = lambda url, body: self.sent.append(body)
@@ -32,13 +34,15 @@ class AlertTests(unittest.TestCase):
         (self.root / 'vulnerability-scans').mkdir()
         self.succeed(NOW)
 
-    def succeed(self, at, jobs=('update', 'backup', 'scan', 'validate')):
+    def succeed(self, at, jobs=('update', 'backup', 'offsite', 'scan', 'validate')):
         if 'update' in jobs:
             (self.root / 'dokploy-update-state').write_text(f'last_check_epoch={at}\nupdated=true\n')
         if 'backup' in jobs:
             archive = self.root / 'controlplane-backups/controlplane-1.tar.gz.age'
             archive.write_text('x')
             os.utime(archive, (at, at))
+        if 'offsite' in jobs:
+            (self.root / 'controlplane-backups/offsite.json').write_text(json.dumps({'checkedAt': at}))
         if 'scan' in jobs:
             stamp = self.alert.datetime.datetime.fromtimestamp(at, self.alert.datetime.timezone.utc).isoformat()
             (self.root / 'vulnerability-scans/summary.json').write_text(json.dumps({'checkedAt': stamp}))
@@ -74,9 +78,9 @@ class AlertTests(unittest.TestCase):
 
     def test_a_second_failing_job_is_reported_at_once(self):
         later = NOW + 31 * HOUR
-        self.succeed(later, {'backup', 'scan', 'validate'})
+        self.succeed(later, {'backup', 'offsite', 'scan', 'validate'})
         self.alert.main(later)
-        self.succeed(later + 31 * HOUR, {'scan', 'validate'})
+        self.succeed(later + 31 * HOUR, {'offsite', 'scan', 'validate'})
         self.alert.main(later + 31 * HOUR)
         self.assertEqual(len(self.sent), 2)
         self.assertIn('backup', self.sent[1]['subject'])
@@ -84,10 +88,18 @@ class AlertTests(unittest.TestCase):
     def test_a_failed_server_check_counts_from_its_last_success(self):
         self.alert.main(NOW + HOUR)
         later = NOW + 31 * HOUR
-        self.succeed(later, {'update', 'backup', 'scan'})
+        self.succeed(later, {'update', 'backup', 'offsite', 'scan'})
         self.validate = f'Result=exit-code\nExecMainExitTimestamp=@{later}\n'
         self.alert.main(later)
         self.assertIn('server security check', self.sent[0]['subject'])
+
+    def test_a_server_without_an_off_server_store_is_not_reported_for_it(self):
+        self.alert.OFFSITE.unlink()
+        self.alert.main(NOW)
+        later = NOW + 31 * HOUR
+        self.succeed(later, {'update', 'backup', 'scan', 'validate'})
+        self.alert.main(later)
+        self.assertEqual(self.sent, [])
 
     def test_missing_or_damaged_results_count_from_the_first_look(self):
         (self.root / 'dokploy-update-state').unlink()

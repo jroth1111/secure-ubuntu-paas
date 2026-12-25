@@ -654,7 +654,10 @@ dokploy_check() {
     fi
     if [[ "${DOKPLOY_CONFIG_OWNERSHIP_CHECK:-auto}" == "true" \
       || "${dokploy_etc}" == "/etc/dokploy" || "$(id -u)" -eq 0 ]]; then
+      # Since 0.32.0 the panel listens for its monitoring agents on this one
+      # socket. Connecting needs write access, so only root may have it.
       unsafe_dokploy_entry="$(find -P "${dokploy_etc}" -xdev -mindepth 1 \
+        ! \( -path "${dokploy_etc}/agent/panel.sock" -type s -user root -group root ! -perm /022 \) \
         \( -type l -o ! \( -type f -o -type d \) -o ! -user root -o ! -group root \
           -o \( -type d -perm /022 \) -o \( -type f -perm /077 \) \) \
         -print -quit 2>/dev/null || true)"

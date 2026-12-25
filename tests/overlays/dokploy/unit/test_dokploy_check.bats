@@ -579,6 +579,55 @@ YAML
   assert_json_check_status "${json}" "dokploy: /etc/dokploy not world-writable" "FAIL"
 }
 
+@test "dokploy_check: the config tree admits only the panel's own root-only agent socket" {
+  command() {
+    if [[ "$1" == "-v" && "$2" == "docker" ]]; then
+      return 0
+    fi
+    builtin command "$@"
+  }
+  docker() { return 1; }
+  ufw() { echo "Status: active"; }
+  ss() { :; }
+  # The fixture belongs to the test user, who stands in for root.
+  find() {
+    local args=() arg owner=""
+    for arg in "$@"; do
+      case "${owner}:${arg}" in
+        user:root) arg="$(id -u)" ;;
+        group:root) arg="$(id -g)" ;;
+        perm:/*) [[ "$(uname)" == Darwin ]] && arg="+${arg#/}" ;;
+      esac
+      owner="${arg#-}"
+      args+=("${arg}")
+    done
+    builtin command find "${args[@]}"
+  }
+  export DOKPLOY_CONFIG_OWNERSHIP_CHECK=true
+  # Socket paths are limited to about 100 bytes, less than a bats directory.
+  DOKPLOY_ETC_DIR="$(mktemp -d /tmp/dok.XXXXXX)"
+  chgrp "$(id -g)" "${DOKPLOY_ETC_DIR}"
+  mkdir -m 0755 "${DOKPLOY_ETC_DIR}/agent"
+  listen() { python3 -c 'import os,socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1]); os.chmod(sys.argv[1], int(sys.argv[2], 8))' "$@"; }
+  tree() {
+    reset_validate_runtime
+    dokploy_check
+    assert_json_check_status "$(emit_validate_results_json)" "dokploy: config tree descendants secure" "$1"
+  }
+
+  listen "${DOKPLOY_ETC_DIR}/agent/panel.sock" 755
+  tree PASS
+  chmod 0777 "${DOKPLOY_ETC_DIR}/agent/panel.sock"
+  tree FAIL
+  chmod 0755 "${DOKPLOY_ETC_DIR}/agent/panel.sock"
+  listen "${DOKPLOY_ETC_DIR}/agent/other.sock" 700
+  tree FAIL
+  rm "${DOKPLOY_ETC_DIR}/agent/other.sock" "${DOKPLOY_ETC_DIR}/agent/panel.sock"
+  ln -s /etc/hosts "${DOKPLOY_ETC_DIR}/agent/panel.sock"
+  tree FAIL
+  rm -rf "${DOKPLOY_ETC_DIR}"
+}
+
 @test "dokploy_check: fails when the Swarm unlock key or automatic unit remains on the host" {
   command() {
     if [[ "$1" == "-v" && "$2" == "docker" ]]; then
